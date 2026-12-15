@@ -98,6 +98,8 @@ pub fn menus() -> Vec<Menu> {
                 run(t!("Add Team…"), "servers.add-team"),
                 run(t!("Import from Your Clients…"), "servers.import"),
                 run(t!("Export Servers…"), "servers.export"),
+                run(t!("Load Service Catalog JSON…"), "servers.import-catalog"),
+                run(t!("Export Service Catalog JSON…"), "servers.export-catalog"),
                 MenuItem::separator(),
                 // The chosen server, as the buttons in its panel do.
                 run(t!("Edit Server…"), "servers.change"),

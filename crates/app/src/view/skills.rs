@@ -134,6 +134,23 @@ impl MainView {
         cx.notify();
     }
 
+    /// Opens Skills adding pre-filled with `source` (from a catalog service) and fetches it right away.
+    pub(super) fn start_adding_skills_from(
+        &mut self,
+        source: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.start_adding_skills(window, cx);
+        if let Some(adding) = &self.skills.adding {
+            let field = adding.field.clone();
+            field.update(cx, |field, cx| {
+                field.set_value(source.to_string(), window, cx)
+            });
+        }
+        self.find_skills(window, cx);
+    }
+
     /// Reads the field as `npx skills add` would and fetches the source on the background executor.
     pub(super) fn find_skills(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(adding) = &mut self.skills.adding else {

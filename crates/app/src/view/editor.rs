@@ -5,8 +5,16 @@
 use patchbay_core::manifest::{AuthKind, Manifest, Scope, edit};
 use patchbay_core::{paste, share};
 
+use super::catalog::CatalogPicker;
 use super::form::Form;
 use super::*;
+
+/// Which side of Add Server is shown: the curated Services catalog, or the free-form Paste box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NewTab {
+    Services,
+    Paste,
+}
 
 /// What the editor is for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,12 +34,16 @@ pub struct Editor {
     pub read: Result<Vec<Pasted>, String>,
 }
 
-/// Where the server is given: pasted, for a new one or a team, or field by field, for one that's there.
+/// Where the server is given: from the catalog or pasted, for a new one or a team, or field by field, for one
+/// that's there.
 pub(super) enum Body {
     Paste {
         field: Entity<TextareaState>,
         /// For a team, its name, when what's pasted doesn't give one or it should be another.
         team: Option<Entity<InputState>>,
+        /// The curated developer services catalog, for `Editing::New`.
+        catalog: Option<Box<CatalogPicker>>,
+        tab: NewTab,
         _changed: Vec<Subscription>,
     },
     Form(Box<Form>),
@@ -74,10 +86,22 @@ impl MainView {
                     }));
                     name
                 });
-                field.read(cx).focus_handle(cx).focus(window, cx);
+                let (catalog, tab) = if mode == Editing::New {
+                    let home = cx
+                        .try_global::<Running>()
+                        .map(|running| running.gateway.home().clone());
+                    let picker = CatalogPicker::new(home.as_ref(), window, cx);
+                    picker.search.read(cx).focus_handle(cx).focus(window, cx);
+                    (Some(Box::new(picker)), NewTab::Services)
+                } else {
+                    field.read(cx).focus_handle(cx).focus(window, cx);
+                    (None, NewTab::Paste)
+                };
                 Body::Paste {
                     field,
                     team,
+                    catalog,
+                    tab,
                     _changed: changed,
                 }
             }
@@ -119,13 +143,15 @@ impl MainView {
         }
     }
 
-    /// Puts `text` in the paste box, as if it had been pasted there.
+    /// Puts `text` in the paste box, as if it had been pasted there, and shows the Paste tab.
     pub(super) fn fill_paste(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(Editor {
-            body: Body::Paste { field, .. },
+            body: Body::Paste { field, tab, .. },
             ..
-        }) = &self.editor
+        }) = &mut self.editor
         {
+            *tab = NewTab::Paste;
+            let field = field.clone();
             field.update(cx, |field, cx| {
                 field.set_value(text.to_string(), window, cx)
             });
@@ -155,6 +181,18 @@ impl MainView {
             self.save_team(window, cx);
             return;
         }
+        self.save_servers(servers, mode, window, cx);
+    }
+
+    /// Writes `servers` into the person's manifest, keeps any literal keys in the Keychain, reloads the gateway,
+    /// selects the first added server, and shows an Undo toast.
+    pub(super) fn save_servers(
+        &mut self,
+        servers: Vec<Pasted>,
+        mode: Editing,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(running) = cx.try_global::<Running>() else {
             return;
         };
@@ -278,20 +316,81 @@ impl MainView {
             (Editing::New, 0 | 1) => t!("Add Server").into_owned(),
             (Editing::New, count) => t!("Add %{count} Servers", count = count).into_owned(),
         };
+        let is_services = matches!(
+            &editor.body,
+            Body::Paste {
+                catalog: Some(_),
+                tab: NewTab::Services,
+                ..
+            }
+        );
+        let browsing_services = matches!(
+            &editor.body,
+            Body::Paste {
+                catalog: Some(picker),
+                tab: NewTab::Services,
+                ..
+            } if picker.picked.is_none()
+        );
+        let has_tabs = matches!(
+            &editor.body,
+            Body::Paste {
+                catalog: Some(_),
+                ..
+            }
+        );
         let header = self.panel_header(title, cx).child(
             h_flex()
                 .gap_1()
-                .when(matches!(editor.body, Body::Paste { .. }), |row| {
+                .when(has_tabs, |row| {
+                    let services_btn = Button::new("tab-services")
+                        .xsmall()
+                        .label(t!("Services").into_owned())
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.set_new_tab(NewTab::Services, window, cx);
+                        }));
+                    let paste_btn = Button::new("tab-paste")
+                        .xsmall()
+                        .label(t!("Paste").into_owned())
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.set_new_tab(NewTab::Paste, window, cx);
+                        }));
+                    row.child(if is_services {
+                        services_btn.outline()
+                    } else {
+                        services_btn.ghost()
+                    })
+                    .child(if is_services {
+                        paste_btn.ghost()
+                    } else {
+                        paste_btn.outline()
+                    })
+                })
+                .when(is_services && browsing_services, |row| {
                     row.child(
-                        Button::new("open-file")
+                        Button::new("import-catalog")
                             .ghost()
                             .xsmall()
-                            .label(t!("Open File…").into_owned())
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.open_file(window, cx)),
-                            ),
+                            .label(t!("Load JSON…").into_owned())
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.import_catalog_json(window, cx);
+                            })),
                     )
                 })
+                .when(
+                    matches!(editor.body, Body::Paste { .. }) && !is_services,
+                    |row| {
+                        row.child(
+                            Button::new("open-file")
+                                .ghost()
+                                .xsmall()
+                                .label(t!("Open File…").into_owned())
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.open_file(window, cx)),
+                                ),
+                        )
+                    },
+                )
                 .child(
                     Button::new("cancel-edit")
                         .ghost()
@@ -299,14 +398,18 @@ impl MainView {
                         .label(t!("Cancel").into_owned())
                         .on_click(cx.listener(|this, _, _, cx| this.cancel_editing(cx))),
                 )
-                .child(
-                    Button::new("save-edit")
-                        .primary()
-                        .xsmall()
-                        .disabled(editor.read.is_err())
-                        .label(save_label)
-                        .on_click(cx.listener(|this, _, window, cx| this.save_editor(window, cx))),
-                ),
+                .when(!browsing_services, |row| {
+                    row.child(
+                        Button::new("save-edit")
+                            .primary()
+                            .xsmall()
+                            .disabled(editor.read.is_err())
+                            .label(save_label)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.save_editor(window, cx)),
+                            ),
+                    )
+                }),
         );
         let preview = match &editor.read {
             Ok(servers) => v_flex().gap_3().children(
@@ -322,6 +425,11 @@ impl MainView {
             ),
         };
         let body = match &editor.body {
+            Body::Paste {
+                catalog: Some(picker),
+                tab: NewTab::Services,
+                ..
+            } => self.catalog_panel(picker, cx),
             Body::Paste { field, team, .. } => v_flex()
                 .gap_5()
                 .p_4()
@@ -478,9 +586,16 @@ impl MainView {
     }
 }
 
-/// What `body` reads as: the servers pasted, or the one the form makes.
+/// What `body` reads as: the chosen catalog servers, the servers pasted, or the one the form makes.
 fn read(body: &Body, cx: &App) -> Result<Vec<Pasted>, String> {
     match body {
+        Body::Paste {
+            field,
+            team: None,
+            catalog: Some(picker),
+            tab: NewTab::Services,
+            ..
+        } if field.read(cx).value().trim().is_empty() => picker.selected_servers(cx),
         Body::Paste {
             field, team: None, ..
         } => paste::read(&field.read(cx).value()).map_err(|error| error.to_string()),

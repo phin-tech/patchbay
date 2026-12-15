@@ -1,0 +1,616 @@
+{
+  "version": 1,
+  "services": [
+    {
+      "id": "github",
+      "name": "GitHub",
+      "summary": "Issues, pull requests, repositories, workflows and code search",
+      "category": "code",
+      "website": "https://github.com",
+      "tags": ["git", "prs", "issues", "repos", "actions"],
+      "servers": [
+        {
+          "id": "github",
+          "name": "GitHub",
+          "summary": "Official remote GitHub MCP server",
+          "url": "https://api.githubcopilot.com/mcp/",
+          "auth": "oauth"
+        }
+      ]
+    },
+    {
+      "id": "aws",
+      "name": "AWS",
+      "summary": "AWS APIs, documentation, CloudWatch, EKS and billing via AWS Labs",
+      "category": "cloud",
+      "website": "https://aws.amazon.com",
+      "tags": ["amazon", "iam", "eks", "cloudwatch", "billing", "cost", "uvx"],
+      "servers": [
+        {
+          "id": "aws-api",
+          "name": "AWS API",
+          "summary": "Call AWS APIs using your local AWS profile (read-only by default)",
+          "command": "uvx",
+          "args": ["awslabs.aws-api-mcp-server@latest"],
+          "env": {
+            "AWS_PROFILE": "${param:aws_profile}",
+            "AWS_REGION": "${param:aws_region}",
+            "READ_OPERATIONS_ONLY": "true"
+          },
+          "params": [
+            {
+              "key": "aws_profile",
+              "label": "AWS profile",
+              "placeholder": "default",
+              "hint": "Profile from ~/.aws/config. Leave blank for the default credentials.",
+              "required": false
+            },
+            {
+              "key": "aws_region",
+              "label": "AWS region",
+              "default": "us-east-1",
+              "placeholder": "us-east-1",
+              "required": false
+            }
+          ]
+        },
+        {
+          "id": "aws-docs",
+          "name": "AWS Documentation",
+          "summary": "Search and read official AWS documentation locally",
+          "command": "uvx",
+          "args": ["awslabs.aws-documentation-mcp-server@latest"]
+        },
+        {
+          "id": "aws-cloudwatch",
+          "name": "AWS CloudWatch",
+          "summary": "Inspect logs, metrics, alarms and troubleshoot incidents",
+          "command": "uvx",
+          "args": ["awslabs.cloudwatch-mcp-server@latest"],
+          "env": {
+            "AWS_PROFILE": "${param:aws_profile}",
+            "AWS_REGION": "${param:aws_region}"
+          },
+          "params": [
+            {
+              "key": "aws_profile",
+              "label": "AWS profile",
+              "placeholder": "default",
+              "hint": "Profile from ~/.aws/config. Leave blank for the default credentials.",
+              "required": false
+            },
+            {
+              "key": "aws_region",
+              "label": "AWS region",
+              "default": "us-east-1",
+              "placeholder": "us-east-1",
+              "required": false
+            }
+          ]
+        },
+        {
+          "id": "aws-eks",
+          "name": "Amazon EKS",
+          "summary": "Inspect Kubernetes clusters, workloads, pod logs and events",
+          "command": "uvx",
+          "args": ["awslabs.eks-mcp-server@latest"],
+          "env": {
+            "AWS_PROFILE": "${param:aws_profile}",
+            "AWS_REGION": "${param:aws_region}"
+          },
+          "params": [
+            {
+              "key": "aws_profile",
+              "label": "AWS profile",
+              "placeholder": "default",
+              "required": false
+            },
+            {
+              "key": "aws_region",
+              "label": "AWS region",
+              "default": "us-east-1",
+              "placeholder": "us-east-1",
+              "required": false
+            }
+          ]
+        },
+        {
+          "id": "aws-billing",
+          "name": "AWS Billing & Cost",
+          "summary": "Query Cost Explorer, budgets, anomalies and optimization tips",
+          "command": "uvx",
+          "args": ["awslabs.billing-cost-management-mcp-server@latest"],
+          "env": {
+            "AWS_PROFILE": "${param:aws_profile}",
+            "FASTMCP_LOG_LEVEL": "ERROR"
+          },
+          "params": [
+            {
+              "key": "aws_profile",
+              "label": "AWS profile",
+              "placeholder": "default",
+              "required": false
+            }
+          ]
+        }
+      ],
+      "skills": [
+        {
+          "source": "aws-samples/sample-agent-skills-for-builders",
+          "description": "AWS builder skills for CDK, cost estimation and security"
+        }
+      ]
+    },
+    {
+      "id": "gcp",
+      "name": "Google Cloud",
+      "summary": "BigQuery, gcloud CLI, Cloud Run and Cloud Observability",
+      "category": "cloud",
+      "website": "https://cloud.google.com",
+      "tags": ["gcp", "google", "bigquery", "gcloud", "cloud-run", "logging"],
+      "servers": [
+        {
+          "id": "gcp-bigquery",
+          "name": "BigQuery",
+          "summary": "Managed remote BigQuery MCP server for schemas and SQL queries",
+          "url": "https://bigquery.googleapis.com/mcp",
+          "auth": "oauth"
+        },
+        {
+          "id": "gcp-gcloud",
+          "name": "gcloud CLI",
+          "summary": "Run Google Cloud CLI workflows with your local gcloud credentials",
+          "command": "npx",
+          "args": ["-y", "@google-cloud/gcloud-mcp"],
+          "env": {
+            "GOOGLE_CLOUD_PROJECT": "${param:gcp_project}"
+          },
+          "params": [
+            {
+              "key": "gcp_project",
+              "label": "GCP project ID",
+              "placeholder": "my-project-id",
+              "hint": "Leave blank to use your active gcloud project.",
+              "required": false
+            }
+          ]
+        },
+        {
+          "id": "gcp-cloud-run",
+          "name": "Cloud Run",
+          "summary": "Deploy services, inspect revisions and read Cloud Run logs",
+          "command": "npx",
+          "args": ["-y", "@google-cloud/cloud-run-mcp"],
+          "env": {
+            "GOOGLE_CLOUD_PROJECT": "${param:gcp_project}"
+          },
+          "params": [
+            {
+              "key": "gcp_project",
+              "label": "GCP project ID",
+              "placeholder": "my-project-id",
+              "required": false
+            }
+          ]
+        },
+        {
+          "id": "gcp-observability",
+          "name": "Cloud Observability",
+          "summary": "Query Cloud Logging, Monitoring metrics and distributed traces",
+          "command": "npx",
+          "args": ["-y", "@google-cloud/observability-mcp"],
+          "env": {
+            "GOOGLE_CLOUD_PROJECT": "${param:gcp_project}"
+          },
+          "params": [
+            {
+              "key": "gcp_project",
+              "label": "GCP project ID",
+              "placeholder": "my-project-id",
+              "required": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cloudflare",
+      "name": "Cloudflare",
+      "summary": "Workers, DNS, R2, docs, browser rendering and sandbox containers",
+      "category": "cloud",
+      "website": "https://cloudflare.com",
+      "tags": ["workers", "r2", "d1", "dns", "edge", "wrangler"],
+      "servers": [
+        {
+          "id": "cloudflare",
+          "name": "Cloudflare API",
+          "summary": "Manage Workers, DNS, R2, Zero Trust and the Cloudflare API",
+          "url": "https://mcp.cloudflare.com/mcp",
+          "auth": "oauth"
+        },
+        {
+          "id": "cloudflare-docs",
+          "name": "Cloudflare Docs",
+          "summary": "Search Cloudflare developer documentation (no sign-in needed)",
+          "url": "https://docs.mcp.cloudflare.com/mcp",
+          "auth": "none"
+        },
+        {
+          "id": "cloudflare-browser",
+          "name": "Browser Rendering",
+          "summary": "Fetch web pages, convert to Markdown and capture screenshots",
+          "url": "https://browser.mcp.cloudflare.com/mcp",
+          "auth": "oauth"
+        },
+        {
+          "id": "cloudflare-containers",
+          "name": "Containers",
+          "summary": "Spin up sandbox development containers on Cloudflare",
+          "url": "https://containers.mcp.cloudflare.com/mcp",
+          "auth": "oauth"
+        }
+      ],
+      "skills": [
+        {
+          "source": "cloudflare/skills",
+          "description": "Official Cloudflare skills for Workers, Durable Objects, D1 and Agents"
+        }
+      ]
+    },
+    {
+      "id": "statsig",
+      "name": "Statsig",
+      "summary": "Feature gates, experiments, dynamic configs, metrics and docs",
+      "category": "observability",
+      "website": "https://statsig.com",
+      "tags": ["feature-flags", "gates", "experiments", "ab-testing", "analytics"],
+      "servers": [
+        {
+          "id": "statsig",
+          "name": "Statsig",
+          "summary": "Manage feature gates, experiments, dynamic configs and metrics",
+          "url": "https://api.statsig.com/v3/mcp",
+          "auth": "oauth"
+        },
+        {
+          "id": "statsig-docs",
+          "name": "Statsig Docs",
+          "summary": "Read public Statsig documentation (no sign-in needed)",
+          "url": "https://docs.statsig.com/api/mcp",
+          "auth": "none"
+        }
+      ]
+    },
+    {
+      "id": "sentry",
+      "name": "Sentry",
+      "summary": "Inspect issues, stack traces, releases and root-cause analysis",
+      "category": "observability",
+      "website": "https://sentry.io",
+      "tags": ["errors", "exceptions", "traces", "monitoring", "debugging"],
+      "servers": [
+        {
+          "id": "sentry",
+          "name": "Sentry",
+          "summary": "Official remote Sentry MCP server",
+          "url": "https://mcp.sentry.dev/mcp",
+          "auth": "oauth"
+        }
+      ],
+      "skills": [
+        {
+          "source": "getsentry/skills",
+          "description": "Official Sentry skills for SDK setup, code review and fixing issues"
+        }
+      ]
+    },
+    {
+      "id": "datadog",
+      "name": "Datadog",
+      "summary": "Logs, metrics, APM traces, monitors and incidents",
+      "category": "observability",
+      "website": "https://www.datadoghq.com",
+      "tags": ["logs", "metrics", "apm", "monitors", "traces"],
+      "servers": [
+        {
+          "id": "datadog",
+          "name": "Datadog",
+          "summary": "Official remote Datadog MCP server",
+          "url": "https://mcp.datadoghq.com/v1/mcp",
+          "auth": "oauth"
+        }
+      ]
+    },
+    {
+      "id": "posthog",
+      "name": "PostHog",
+      "summary": "Product analytics, feature flags, session insights and queries",
+      "category": "observability",
+      "website": "https://posthog.com",
+      "tags": ["analytics", "feature-flags", "events", "funnels"],
+      "servers": [
+        {
+          "id": "posthog",
+          "name": "PostHog",
+          "summary": "Official remote PostHog MCP server",
+          "url": "https://mcp.posthog.com/mcp",
+          "auth": "oauth"
+        }
+      ]
+    },
+    {
+      "id": "linear",
+      "name": "Linear",
+      "summary": "Issues, projects, cycles, roadmaps and team workflows",
+      "category": "code",
+      "website": "https://linear.app",
+      "tags": ["issues", "tickets", "projects", "tracking"],
+      "servers": [
+        {
+          "id": "linear",
+          "name": "Linear",
+          "summary": "Official remote Linear MCP server",
+          "url": "https://mcp.linear.app/mcp",
+          "auth": "oauth"
+        }
+      ]
+    },
+    {
+      "id": "atlassian",
+      "name": "Atlassian",
+      "summary": "Jira issues, boards and Confluence pages",
+      "category": "code",
+      "website": "https://www.atlassian.com",
+      "tags": ["jira", "confluence", "tickets", "wiki"],
+      "servers": [
+        {
+          "id": "atlassian",
+          "name": "Jira & Confluence",
+          "summary": "Official remote Atlassian MCP server",
+          "url": "https://mcp.atlassian.com/v2/mcp",
+          "auth": "oauth"
+        }
+      ]
+    },
+    {
+      "id": "vercel",
+      "name": "Vercel",
+      "summary": "Deployments, projects, build logs and environment variables",
+      "category": "cloud",
+      "website": "https://vercel.com",
+      "tags": ["nextjs", "deployments", "hosting", "preview"],
+      "servers": [
+        {
+          "id": "vercel",
+          "name": "Vercel",
+          "summary": "Official remote Vercel MCP server",
+          "url": "https://mcp.vercel.com",
+          "auth": "oauth"
+        }
+      ],
+      "skills": [
+        {
+          "source": "vercel-labs/agent-skills",
+          "description": "Official Vercel skills for React, Next.js and web performance"
+        }
+      ]
+    },
+    {
+      "id": "stripe",
+      "name": "Stripe",
+      "summary": "Customers, subscriptions, invoices, payments and Stripe docs",
+      "category": "cloud",
+      "website": "https://stripe.com",
+      "tags": ["payments", "billing", "subscriptions", "invoices"],
+      "servers": [
+        {
+          "id": "stripe",
+          "name": "Stripe",
+          "summary": "Official remote Stripe MCP server",
+          "url": "https://mcp.stripe.com",
+          "auth": "oauth"
+        }
+      ]
+    },
+    {
+      "id": "supabase",
+      "name": "Supabase",
+      "summary": "Postgres database, auth, edge functions, storage and migrations",
+      "category": "databases",
+      "website": "https://supabase.com",
+      "tags": ["postgres", "sql", "auth", "storage", "baas"],
+      "servers": [
+        {
+          "id": "supabase",
+          "name": "Supabase",
+          "summary": "Official remote Supabase MCP server",
+          "url": "https://mcp.supabase.com/mcp",
+          "auth": "oauth"
+        }
+      ],
+      "skills": [
+        {
+          "source": "supabase/agent-skills",
+          "description": "Official Supabase skills for Postgres, RLS and Edge Functions"
+        }
+      ]
+    },
+    {
+      "id": "neon",
+      "name": "Neon",
+      "summary": "Serverless Postgres branches, schemas, queries and migrations",
+      "category": "databases",
+      "website": "https://neon.tech",
+      "tags": ["postgres", "sql", "branching", "database"],
+      "servers": [
+        {
+          "id": "neon",
+          "name": "Neon",
+          "summary": "Official remote Neon MCP server",
+          "url": "https://mcp.neon.tech/mcp",
+          "auth": "oauth"
+        }
+      ]
+    },
+    {
+      "id": "postgres",
+      "name": "PostgreSQL",
+      "summary": "Inspect schemas and run read-only SQL against any Postgres database",
+      "category": "databases",
+      "website": "https://www.postgresql.org",
+      "tags": ["postgresql", "sql", "database", "db"],
+      "servers": [
+        {
+          "id": "postgres",
+          "name": "PostgreSQL",
+          "summary": "Connect to any Postgres database with the connection URL kept in Keychain",
+          "command": "npx",
+          "args": ["-y", "@modelcontextprotocol/server-postgres", "secret:postgres-url"],
+          "secrets": {
+            "postgres-url": {
+              "prompt": "A PostgreSQL connection URL (postgresql://user:pass@host:5432/db)"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "notion",
+      "name": "Notion",
+      "summary": "Search, read and update Notion pages and databases",
+      "category": "productivity",
+      "website": "https://www.notion.so",
+      "tags": ["wiki", "notes", "docs", "workspace"],
+      "servers": [
+        {
+          "id": "notion",
+          "name": "Notion",
+          "summary": "Official remote Notion MCP server",
+          "url": "https://mcp.notion.com/mcp",
+          "auth": "oauth"
+        }
+      ]
+    },
+    {
+      "id": "figma",
+      "name": "Figma",
+      "summary": "Inspect designs, components, tokens and layouts from Figma files",
+      "category": "productivity",
+      "website": "https://www.figma.com",
+      "tags": ["design", "ui", "components", "tokens"],
+      "servers": [
+        {
+          "id": "figma",
+          "name": "Figma",
+          "summary": "Official remote Figma MCP server",
+          "url": "https://mcp.figma.com/mcp",
+          "auth": "oauth"
+        }
+      ]
+    },
+    {
+      "id": "context7",
+      "name": "Context7",
+      "summary": "Up-to-date library documentation and code examples for any package",
+      "category": "docs",
+      "website": "https://context7.com",
+      "tags": ["documentation", "libraries", "sdk", "reference"],
+      "servers": [
+        {
+          "id": "context7",
+          "name": "Context7",
+          "summary": "Live library documentation MCP server (no sign-in needed)",
+          "url": "https://mcp.context7.com/mcp",
+          "auth": "none"
+        }
+      ]
+    },
+    {
+      "id": "brave-search",
+      "name": "Brave Search",
+      "summary": "Web and local search backed by the Brave Search API",
+      "category": "docs",
+      "website": "https://search.brave.com",
+      "tags": ["web", "search", "internet"],
+      "servers": [
+        {
+          "id": "brave-search",
+          "name": "Brave Search",
+          "summary": "Local Brave Search MCP server with API key kept in Keychain",
+          "command": "npx",
+          "args": ["-y", "@brave/brave-search-mcp-server"],
+          "env": {
+            "BRAVE_API_KEY": "secret:brave-api-key"
+          },
+          "secrets": {
+            "brave-api-key": {
+              "prompt": "A Brave Search API key",
+              "help": "https://api-dashboard.search.brave.com/app/keys"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "fetch",
+      "name": "Fetch",
+      "summary": "Fetch web pages and convert HTML to clean Markdown locally",
+      "category": "docs",
+      "website": "https://github.com/modelcontextprotocol/servers",
+      "tags": ["http", "web", "scrape", "markdown", "uvx"],
+      "servers": [
+        {
+          "id": "fetch",
+          "name": "Fetch",
+          "summary": "Reference MCP web fetch server",
+          "command": "uvx",
+          "args": ["mcp-server-fetch"]
+        }
+      ]
+    },
+    {
+      "id": "playwright",
+      "name": "Playwright",
+      "summary": "Automate a local browser for testing, DOM inspection and screenshots",
+      "category": "browser",
+      "website": "https://playwright.dev",
+      "tags": ["browser", "testing", "e2e", "screenshots", "web"],
+      "servers": [
+        {
+          "id": "playwright",
+          "name": "Playwright",
+          "summary": "Official Microsoft Playwright MCP server",
+          "command": "npx",
+          "args": ["-y", "@playwright/mcp@latest"]
+        }
+      ]
+    },
+    {
+      "id": "filesystem",
+      "name": "Filesystem",
+      "summary": "Read and edit files inside a chosen folder on this Mac",
+      "category": "browser",
+      "website": "https://github.com/modelcontextprotocol/servers",
+      "tags": ["files", "local", "folder", "disk"],
+      "servers": [
+        {
+          "id": "filesystem",
+          "name": "Filesystem",
+          "summary": "Reference MCP filesystem server scoped to one folder",
+          "command": "npx",
+          "args": ["-y", "@modelcontextprotocol/server-filesystem", "${param:folder}"],
+          "params": [
+            {
+              "key": "folder",
+              "label": "Allowed folder",
+              "default": "~/src",
+              "placeholder": "~/src",
+              "hint": "The folder the server is allowed to read and write.",
+              "required": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
