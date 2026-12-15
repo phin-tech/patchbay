@@ -199,7 +199,7 @@ impl Folders {
         }
         match client {
             Client::ClaudeCode => Some(self.claude.join("skills")),
-            Client::Codex | Client::Pi => Some(self.store()),
+            Client::Codex | Client::Pi | Client::Antigravity => Some(self.store()),
             Client::Cursor => Some(self.home.join(".cursor/skills")),
             Client::VsCode => Some(self.home.join(".copilot/skills")),
             Client::GeminiCli => Some(self.home.join(".gemini/skills")),
@@ -229,6 +229,7 @@ pub fn clients_with_skills() -> Vec<Client> {
 pub fn client_named(name: &str) -> Option<Client> {
     match name {
         "gemini-cli" => Some(Client::GeminiCli),
+        "agy" => Some(Client::Antigravity),
         "github-copilot" => Some(Client::VsCode),
         name => Client::from_slug(name),
     }

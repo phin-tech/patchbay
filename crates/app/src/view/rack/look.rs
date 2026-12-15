@@ -91,9 +91,9 @@ impl Look {
 
 /// A Cable's colour, one for each client, as a studio colours its leads by where they go.
 pub(super) fn lead_color(client: Client) -> Hsla {
-    const LEADS: [u32; 10] = [
+    const LEADS: [u32; 11] = [
         0xd2_3c2c, 0xe0_7a1f, 0x2f_9e44, 0xe8_c02a, 0x2f_6fd6, 0x8a_4fd1, 0x1a_a3a3, 0xd6_487e,
-        0xe6_e1d6, 0x45_494f,
+        0x7c_9a3e, 0xe6_e1d6, 0x45_494f,
     ];
     let at = Client::ALL
         .iter()

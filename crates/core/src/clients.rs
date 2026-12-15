@@ -16,6 +16,7 @@ pub enum Client {
     Cursor,
     VsCode,
     GeminiCli,
+    Antigravity,
     OpenCode,
     Pi,
     Omp,
@@ -168,13 +169,14 @@ pub struct OwnServers {
 }
 
 impl Client {
-    pub const ALL: [Client; 10] = [
+    pub const ALL: [Client; 11] = [
         Client::ClaudeCode,
         Client::ClaudeDesktop,
         Client::Codex,
         Client::Cursor,
         Client::VsCode,
         Client::GeminiCli,
+        Client::Antigravity,
         Client::OpenCode,
         Client::Pi,
         Client::Omp,
@@ -190,6 +192,7 @@ impl Client {
             Client::Cursor => "cursor",
             Client::VsCode => "vscode",
             Client::GeminiCli => "gemini",
+            Client::Antigravity => "antigravity",
             Client::OpenCode => "opencode",
             Client::Pi => "pi",
             Client::Omp => "omp",
@@ -205,6 +208,7 @@ impl Client {
             Client::Cursor => "Cursor",
             Client::VsCode => "VS Code",
             Client::GeminiCli => "Gemini CLI",
+            Client::Antigravity => "Antigravity",
             Client::OpenCode => "opencode",
             Client::Pi => "pi",
             Client::Omp => "omp",
@@ -230,7 +234,7 @@ impl Client {
             | Client::VsCode
             | Client::Codex
             | Client::OpenCode => Reach::Http,
-            Client::ClaudeDesktop | Client::GeminiCli => Reach::Bridge,
+            Client::ClaudeDesktop | Client::GeminiCli | Client::Antigravity => Reach::Bridge,
         }
     }
 
@@ -243,6 +247,7 @@ impl Client {
             Client::ClaudeDesktop
             | Client::Cursor
             | Client::GeminiCli
+            | Client::Antigravity
             | Client::Pi
             | Client::Omp
             | Client::Pig => Format::Json {
@@ -268,6 +273,7 @@ impl Client {
             Client::Cursor => home.join(".cursor/mcp.json"),
             Client::VsCode => support.join("Code/User/mcp.json"),
             Client::GeminiCli => home.join(".gemini/settings.json"),
+            Client::Antigravity => home.join(".gemini/config/mcp_config.json"),
             Client::OpenCode => home.join(".config/opencode/opencode.json"),
             Client::Pi => home.join(".pi/agent/mcp.json"),
             Client::Omp => home.join(".omp/agent/mcp.json"),
@@ -993,7 +999,11 @@ mod tests {
     fn a_bridge_carries_where_patchbay_keeps_its_files() {
         let mut entry = entry();
         entry.env = vec![("PATCHBAY_SECRETS".to_string(), "file".to_string())];
-        for client in [Client::ClaudeDesktop, Client::GeminiCli] {
+        for client in [
+            Client::ClaudeDesktop,
+            Client::GeminiCli,
+            Client::Antigravity,
+        ] {
             let changed = client
                 .with_entries("", std::slice::from_ref(&entry), "f")
                 .unwrap();
@@ -1129,6 +1139,30 @@ mod tests {
             left.contains("model = \"o3\"") && !left.contains("linear"),
             "{left}"
         );
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn antigravity_keeps_its_entries_in_mcp_config_json() {
+        let home =
+            std::env::temp_dir().join(format!("patchbay-antigravity-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let path = Client::Antigravity.config_path(&home);
+        assert_eq!(path, home.join(".gemini/config/mcp_config.json"));
+        assert!(!Client::Antigravity.detected(&home));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(
+            &path,
+            r#"{"mcpServers":{"microfiche":{"command":"microfiche","args":["mcp"]}}}"#,
+        )
+        .unwrap();
+        assert!(Client::Antigravity.detected(&home));
+        Client::Antigravity.connect(&home, &[entry()]).unwrap();
+        assert_eq!(Client::Antigravity.entries_in(&home), ["patchbay"]);
+        assert_eq!(Client::Antigravity.own_servers(&home)[0].0, "microfiche");
+        Client::Antigravity.disconnect(&home).unwrap();
+        assert!(Client::Antigravity.entries_in(&home).is_empty());
+        assert_eq!(Client::Antigravity.own_servers(&home)[0].0, "microfiche");
         std::fs::remove_dir_all(&home).unwrap();
     }
 }

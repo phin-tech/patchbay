@@ -1,6 +1,5 @@
 ---
 source: crates/cli/src/skills.rs
-assertion_line: 255
 expression: said
 ---
 Fetching <repo>…
@@ -11,7 +10,7 @@ Choose with --skill <name>, or --skill '*' for every one.
 Fetching <repo>…
 Installed review in ~/.agents/skills/review, for Claude Code, Cursor.
 Installed plan in ~/.agents/skills/plan, for Claude Code, Cursor.
-  plan                         <repo> claude-code, codex, cursor, pi
-  review                       <repo> claude-code, codex, cursor, pi
+  plan                         <repo> claude-code, codex, cursor, antigravity, pi
+  review                       <repo> claude-code, codex, cursor, antigravity, pi
 Every skill is up to date.
 Removed plan.

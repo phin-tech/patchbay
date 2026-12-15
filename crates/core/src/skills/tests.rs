@@ -205,7 +205,7 @@ fn listing_says_who_keeps_each_skill_and_which_clients_have_it() {
         summary,
         [
             "mine [unmanaged] Of my own: cursor (own)",
-            "review [locked] Helps with review: claude-code, codex, pi",
+            "review [locked] Helps with review: claude-code, codex, antigravity, pi",
         ]
     );
 }
