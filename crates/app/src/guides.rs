@@ -44,10 +44,11 @@ pub fn overview(patch_bay: bool) -> Vec<(Step, Place)> {
             step(
                 t!("Places"),
                 t!(
-                    "%{first} to %{last} go between the Patch Bay, Servers, Clients and Skills. Each counts what it \
-                     holds: the cables plugged in, the servers, the clients connected and the skills.",
+                    "%{first} to %{last} go between the Patch Bay, Servers, Clients, Skills, Agents and Instructions. Each \
+                     counts what it holds: the cables plugged in, the servers, the clients connected, the skills, \
+                     the agents and the instructions.",
                     first = key("view.patch-bay"),
-                    last = key("view.skills")
+                    last = key("view.instructions")
                 ),
             )
             .on("places")
@@ -184,6 +185,8 @@ mod tests {
         for command in [
             "view.patch-bay",
             "view.skills",
+            "view.agents",
+            "view.instructions",
             "servers.add",
             "view.filter",
             "gateway.copy-url",

@@ -14,6 +14,7 @@ use patchbay_core::secrets::Secrets;
 use patchbay_core::{Home, version};
 use patchbay_gateway::{Gateway, GatewayFile, View, client_entries, gateway_token, oauth};
 
+mod definitions;
 mod skills;
 mod teams;
 
@@ -54,6 +55,8 @@ pub enum Command {
     Clients,
     /// `skills add`, `list`, `remove`, `check` and `update`, as `npx skills` takes them.
     Skills(skills::Skills),
+    /// `agents` and `instructions`: `add`, `list`, `remove`, `check`, `update` and `audit`, kept from git.
+    Definitions(definitions::Definitions),
     /// `teams`, `teams add`, `check` and `update`: a team's servers and skills from its git repository.
     Teams(teams::Teams),
     /// A command it knows, said wrongly.
@@ -72,6 +75,7 @@ const USAGE: &str = "usage: patchbay <command>
                             name), an entry for each server, or three tools that find and call the rest
   disconnect <client>       take Patchbay's entries out of a client
 {SKILLS}
+{DEFINITIONS}
 {TEAMS}
   serve                     run the gateway without the app
   bridge [route]            the gateway over stdio, for a client to run: default, server/<name>,
@@ -85,6 +89,7 @@ With no arguments, opens Patchbay. Your servers are in ~/.config/patchbay/patchb
 fn usage() -> String {
     USAGE
         .replace("{SKILLS}", skills::USAGE)
+        .replace("{DEFINITIONS}", definitions::USAGE)
         .replace("{TEAMS}", teams::USAGE)
 }
 
@@ -119,6 +124,14 @@ pub fn parse<S: AsRef<str>>(args: &[S]) -> Option<Command> {
         "connect" => client(1).and_then(|client| connect_options(client, &args[2..])),
         "disconnect" => client(1).map(|client| Command::Disconnect { client }),
         "skills" => skills::parse(&args[1..]).map(Command::Skills),
+        "agents" | "agent" => {
+            definitions::parse(patchbay_core::definitions::Kind::Agent, &args[1..])
+                .map(Command::Definitions)
+        }
+        "instructions" | "instruction" => {
+            definitions::parse(patchbay_core::definitions::Kind::Instruction, &args[1..])
+                .map(Command::Definitions)
+        }
         "teams" | "team" => teams::parse(&args[1..]).map(Command::Teams),
         _ => return None,
     };
@@ -175,6 +188,14 @@ impl Command {
                 let settings = patchbay_core::Settings::load(&Home::from_env().settings());
                 let folders =
                     patchbay_core::skills::Folders::from_env(user_home()).chosen_in(&settings);
+                let cwd = std::env::current_dir()?;
+                if let Err(error) = command.run(&folders, &cwd, out) {
+                    writeln!(out, "patchbay: {error:#}")?;
+                    return Ok(1);
+                }
+            }
+            Command::Definitions(command) => {
+                let folders = patchbay_core::definitions::Folders::from_env(user_home());
                 let cwd = std::env::current_dir()?;
                 if let Err(error) = command.run(&folders, &cwd, out) {
                     writeln!(out, "patchbay: {error:#}")?;
@@ -395,7 +416,11 @@ impl Command {
                     path.display()
                 )?;
             }
-            Command::Version | Command::Help | Command::Wrong(_) | Command::Skills(_) => {}
+            Command::Version
+            | Command::Help
+            | Command::Wrong(_)
+            | Command::Skills(_)
+            | Command::Definitions(_) => {}
         }
         Ok(())
     }

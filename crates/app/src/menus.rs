@@ -74,6 +74,8 @@ pub fn menus() -> Vec<Menu> {
                 run(t!("Servers"), "view.servers"),
                 run(t!("Clients"), "view.clients"),
                 run(t!("Skills"), "view.skills"),
+                run(t!("Agents"), "view.agents"),
+                run(t!("Instructions"), "view.instructions"),
                 run(t!("Filter"), "view.filter"),
                 MenuItem::separator(),
                 run(t!("Servers on the Patch Bay"), "view.patch-bay-servers"),
@@ -142,6 +144,28 @@ pub fn menus() -> Vec<Menu> {
                 run(t!("Take Over Every Skill"), "skills.take-over-all"),
                 MenuItem::separator(),
                 run(t!("Remove Skill"), "skills.remove"),
+            ],
+        ),
+        menu(
+            t!("Agents"),
+            vec![
+                run(t!("Add Agents…"), "agents.add"),
+                run(t!("Check for Agent Updates"), "agents.check"),
+                run(t!("Update Agent"), "agents.update-chosen"),
+                run(t!("Update All Agents"), "agents.update"),
+                MenuItem::separator(),
+                run(t!("Remove Agent"), "agents.remove"),
+            ],
+        ),
+        menu(
+            t!("Instructions"),
+            vec![
+                run(t!("Add Instructions…"), "instructions.add"),
+                run(t!("Check for Instruction Updates"), "instructions.check"),
+                run(t!("Update Instruction"), "instructions.update-chosen"),
+                run(t!("Update All Instructions"), "instructions.update"),
+                MenuItem::separator(),
+                run(t!("Remove Instruction"), "instructions.remove"),
             ],
         ),
         // GPUI finds the Window menu by this name to make it the system's, so it stays as it is.

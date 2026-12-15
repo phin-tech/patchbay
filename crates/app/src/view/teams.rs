@@ -11,7 +11,8 @@ use patchbay_core::secrets::Secrets;
 use patchbay_core::share::TeamError;
 use patchbay_core::skills::Stamp;
 use patchbay_core::subscription::{
-    self, Accepted, Asked, Change, How, Origin, Part, Pending, Subscriptions, TeamSkills, litellm,
+    self, Accepted, Asked, Change, How, Origin, Part, Pending, Subscriptions, TeamDefinitions,
+    TeamSkills, litellm,
 };
 
 use super::*;
@@ -311,6 +312,7 @@ impl MainView {
         }
         self.teams.busy = true;
         let folders = skill_folders(cx);
+        let definition_folders = definition_folders(cx);
         let accepting = cx.background_spawn(async move {
             if let Some(key) = key.filter(|_| pending.origin == Origin::LiteLlm) {
                 secrets
@@ -319,15 +321,17 @@ impl MainView {
             }
             let accepted = subscription::accept(&home, &pending)?;
             let skills = subscription::install_skills(&folders, &pending, &Stamp::now());
-            Ok::<_, TeamError>((pending, accepted, skills))
+            let definitions =
+                subscription::install_definitions(&definition_folders, &pending, &Stamp::now());
+            Ok::<_, TeamError>((pending, accepted, skills, definitions))
         });
         self.teams._work = Some(cx.spawn_in(window, async move |this, cx| {
             let done = accepting.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.teams.busy = false;
                 match done {
-                    Ok((pending, accepted, skills)) => {
-                        this.accepted(&pending, &accepted, &skills, window, cx);
+                    Ok((pending, accepted, skills, definitions)) => {
+                        this.accepted(&pending, &accepted, &skills, &definitions, window, cx);
                     }
                     Err(error) => Toast::error(t!(
                         "Couldn't take in the team: %{error}",
@@ -347,6 +351,7 @@ impl MainView {
         pending: &Pending,
         accepted: &Accepted,
         skills: &TeamSkills,
+        definitions: &TeamDefinitions,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -359,6 +364,18 @@ impl MainView {
             Some(_) => t!("Took in %{team}'s changes", team = pending.name),
         };
         Toast::new(said).key("team-accepted").show(window, cx);
+        if !skills.findings.is_empty() {
+            let names: Vec<&str> = skills
+                .findings
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .collect();
+            Toast::new(t!(
+                "Read what was found in %{skills}, under Skills",
+                skills = names.join(", ")
+            ))
+            .show(window, cx);
+        }
         if !skills.installed.is_empty() {
             Toast::new(t!(
                 "Installed the team's skills: %{skills}",
@@ -381,9 +398,60 @@ impl MainView {
             ))
             .show(window, cx);
         }
+        self.said_definitions(definitions, window, cx);
         // The team's first server, where its secrets are asked for.
         self.server = subscription_server(pending).or(self.server.take());
         self.sync_skills(cx);
+        self.sync_all_definitions(cx);
+    }
+
+    /// Says what installing a team's agents and instructions did, as it says what its skills did.
+    fn said_definitions(
+        &self,
+        definitions: &TeamDefinitions,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let named = |list: &[(Kind, String)]| {
+            list.iter()
+                .map(|(_, name)| name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        if !definitions.findings.is_empty() {
+            let names: Vec<&str> = definitions
+                .findings
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .collect();
+            Toast::new(t!(
+                "Read what was found in %{names}, under Agents and Instructions",
+                names = names.join(", ")
+            ))
+            .show(window, cx);
+        }
+        if !definitions.installed.is_empty() {
+            Toast::new(t!(
+                "Installed the team's agents and instructions: %{names}",
+                names = named(&definitions.installed)
+            ))
+            .show(window, cx);
+        }
+        if !definitions.own.is_empty() {
+            Toast::new(t!(
+                "Agents and instructions of your own were left as they are: %{names}",
+                names = named(&definitions.own)
+            ))
+            .show(window, cx);
+        }
+        if let Some((name, why)) = definitions.failed.first() {
+            Toast::error(t!(
+                "Couldn't install %{name}: %{error}",
+                name = name,
+                error = why
+            ))
+            .show(window, cx);
+        }
     }
 
     /// What's shown in place of the chosen server while a team is being subscribed to or its changes looked at.
@@ -715,6 +783,10 @@ fn part_name(part: Part) -> String {
         Part::Profile => t!("Profile"),
         Part::SkillSource => t!("Skills from"),
         Part::Skill => t!("Skill"),
+        Part::AgentSource => t!("Agents from"),
+        Part::Agent => t!("Agent"),
+        Part::InstructionSource => t!("Instructions from"),
+        Part::Instruction => t!("Instruction"),
     }
     .into_owned()
 }

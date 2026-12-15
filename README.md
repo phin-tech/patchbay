@@ -30,9 +30,16 @@ sees it. Add a skill once and every tool that reads skills has it too.
   Claude Code, Cursor, VS Code, Gemini CLI and opencode, and read by Codex and pi. It keeps the same record as the
   `skills` CLI, so the two look after one set of skills, and it checks each skill's source for changes and shows
   which files changed.
+- **Look before you trust a skill.** Patchbay points out instructions aimed behind your back, commands that run what
+  they download, reaches for your keys and text you can't see, with the file and line, before you install and when an
+  update brings something new. It warns; it doesn't judge.
 - **Skills you made yourself, taken over.** A skill already in a tool's folder is listed as your own and left alone
   until you choose Take Over. Then Patchbay keeps one copy and links each tool to it, replacing only copies that are
   the same.
+- **Agents and instructions, kept from git too.** Add agent definitions and instruction files from `owner/repo`, a git
+  URL or a folder, as you add skills. Each goes where every tool on your Mac reads it: Claude Code's `agents` and
+  `rules` folders as they are, Codex's TOML agents, a marked block in a tool's `AGENTS.md`. Patchbay records the source
+  and commit, checks for changes, shows what to read first, and never overwrites a file you wrote or edited.
 - **Patch it like a rack.** The main window opens on the patch bay: a module for each tool on the left, one for each
   server on the right, and a cable for each server a tool gets. Drag a cable from a tool's jack to a server's to give
   it that server, pull one out to take it away, and flip a tool's switch to connect it. Skills hang below, patched the
@@ -70,6 +77,11 @@ patchbay bridge server/linear           # a server over stdio, for a tool that o
 patchbay skills add vercel-labs/agent-skills --skill web-design-guidelines
 patchbay skills list                    # every skill, where it's from, and which tools have it
 patchbay skills update                  # fetch what's changed at each skill's source
+patchbay skills audit                   # what to read first in each installed skill
+patchbay skills add owner/repo --project   # into this project rather than every project
+patchbay agents add owner/repo --name reviewer   # an agent definition, into each tool's agents folder
+patchbay instructions add owner/repo             # standing instructions, from the repository's rules/
+patchbay agents check                            # and update, list, remove, audit; instructions the same
 patchbay teams add git@git.example.com:acme/patchbay-team.git   # a team's servers and skills
 patchbay teams check                    # which teams have changes to look at
 ```
@@ -79,6 +91,7 @@ patchbay teams check                    # which teams have changes to look at
 - [Your servers: patchbay.toml](docs/servers.md)
 - [Your tools: clients and layouts](docs/clients.md)
 - [Your skills](docs/skills.md)
+- [Your agents and instructions](docs/agents-and-instructions.md)
 - [Your team's servers and skills](docs/teams.md)
 - [Building and releasing Patchbay](DEVELOPMENT.md)
 

@@ -312,9 +312,14 @@ fn take(
         already,
         own,
         failed,
+        findings,
     } = subscription::install_skills(folders, pending, &Stamp::now());
     for name in installed {
         writeln!(out, "Installed the skill {name}.")?;
+    }
+    for (name, findings) in findings {
+        writeln!(out, "Read these in {name} before you use it:")?;
+        crate::skills::report(&findings, out)?;
     }
     for name in already {
         writeln!(
@@ -326,6 +331,33 @@ fn take(
         writeln!(out, "{name} is a skill of your own, so it's left as it is.")?;
     }
     for (name, why) in failed {
+        writeln!(out, "Couldn't install {name}: {why}")?;
+    }
+    let definitions = patchbay_core::definitions::Folders::from_env(folders.home());
+    let done = subscription::install_definitions(&definitions, pending, &Stamp::now());
+    for (kind, name) in done.installed {
+        writeln!(out, "Installed the {} {name}.", kind.as_str())?;
+    }
+    for (name, findings) in done.findings {
+        writeln!(out, "Read these in {name} before you use it:")?;
+        crate::skills::report(&findings, out)?;
+    }
+    for (kind, name) in done.already {
+        writeln!(
+            out,
+            "The {} {name} is installed already; `patchbay {}s check` finds its updates.",
+            kind.as_str(),
+            kind.as_str()
+        )?;
+    }
+    for (kind, name) in done.own {
+        writeln!(
+            out,
+            "{name} is a {} of your own, so it's left as it is.",
+            kind.as_str()
+        )?;
+    }
+    for (name, why) in done.failed {
         writeln!(out, "Couldn't install {name}: {why}")?;
     }
     // A LiteLLM's one secret is its key, kept already.

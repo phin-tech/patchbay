@@ -1,4 +1,4 @@
-//! `patchbay.toml`: the servers, secrets, profiles and skills a team shares or a person adds, as written. Layering
+//! `patchbay.toml`: the servers, secrets, profiles, skills, agents and instructions a team shares or a person adds, as written. Layering
 //! them into what the gateway runs is [`resolve`]'s.
 
 use std::collections::BTreeMap;
@@ -32,6 +32,12 @@ pub struct Manifest {
     pub profiles: BTreeMap<String, ProfileSpec>,
     #[serde(default, skip_serializing_if = "SkillsSpec::is_empty")]
     pub skills: SkillsSpec,
+    /// Git repositories with agent definitions in `agents/<name>.md`, and the ones to install.
+    #[serde(default, skip_serializing_if = "SkillsSpec::is_empty")]
+    pub agents: SkillsSpec,
+    /// Git repositories with instructions in `rules/<name>.md`, and the ones to install.
+    #[serde(default, skip_serializing_if = "SkillsSpec::is_empty")]
+    pub instructions: SkillsSpec,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

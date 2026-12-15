@@ -1,5 +1,5 @@
-//! An install asked for the way `npx skills add` is: a source, then `--skill`, `--agent`, `--list`, `-y`, `-g` and
-//! `--all`. A line copied from skills.sh or a README (`npx skills add vercel-labs/agent-skills --skill x`) reads the
+//! An install asked for the way `npx skills add` is: a source, then `--skill`, `--agent`, `--list`, `-y`, `-g`,
+//! `--project` and `--all`. A line copied from skills.sh or a README (`npx skills add vercel-labs/agent-skills --skill x`) reads the
 //! same as the arguments to `patchbay skills add`.
 
 use crate::clients::Client;
@@ -15,8 +15,6 @@ pub enum RequestError {
     NoClient(String),
     #[error("{0} isn't something skills add takes")]
     Unknown(String),
-    #[error("Patchbay installs for every project, so it can't install into one ({0})")]
-    Project(String),
     #[error("Patchbay links skills rather than copying them ({0})")]
     Copy(String),
     #[error("That line has an unclosed quote")]
@@ -35,6 +33,8 @@ pub struct Request {
     pub every_client: bool,
     /// `--list`: say what's there and install nothing.
     pub list: bool,
+    /// `--project` or `-p`: into the project in the current folder rather than for every project.
+    pub project: bool,
 }
 
 impl Request {
@@ -122,10 +122,11 @@ impl Request {
                     request.skills.push("*".to_string());
                     request.every_client = true;
                 }
-                // Patchbay always installs for every project and never asks, so these change nothing.
-                "-g" | "--global" | "-y" | "--yes" | "--full-depth" => {}
+                "-p" | "--project" => request.project = true,
+                // Unlike the CLI, Patchbay installs for every project unless told otherwise, and never asks.
+                "-g" | "--global" => request.project = false,
+                "-y" | "--yes" | "--full-depth" => {}
                 "--copy" => return Err(RequestError::Copy(arg.to_string())),
-                "--subagent" | "--project" => return Err(RequestError::Project(arg.to_string())),
                 flag if flag.starts_with('-') && flag.len() > 1 => {
                     return Err(RequestError::Unknown(flag.to_string()));
                 }

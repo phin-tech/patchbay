@@ -1,0 +1,8 @@
+---
+source: crates/cli/src/definitions.rs
+expression: said
+---
+Fetching <repo>…
+Installed style:
+  ~/.claude/rules/style.md
+  ~/.codex/AGENTS.md

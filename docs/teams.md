@@ -1,4 +1,4 @@
-# Your team's servers and skills
+# Your team's servers, skills, agents and instructions
 
 A team keeps its servers and skills in a git repository, in a `patchbay.toml` at its top. Each person subscribes to
 it, and Patchbay checks it for changes. Its servers run on your Mac with your own keys, and anything you add stays
@@ -32,6 +32,14 @@ enabled = false
 [skills]
 sources = [".", "vercel-labs/agent-skills"]   # "." is this repository, with skills in skills/<name>/SKILL.md
 install = ["code-review", "web-design-guidelines"]
+
+[agents]
+sources = ["."]                                # agent definitions in agents/<name>.md
+install = ["reviewer"]
+
+[instructions]
+sources = ["."]                                # instructions in rules/<name>.md
+install = ["style"]
 ```
 
 The team decides what's on and what's only offered:
@@ -40,6 +48,10 @@ The team decides what's on and what's only offered:
   either kind on or off for themselves. The switch is saved in their own `patchbay.toml`, never the team's.
 - The skills named in `install` are installed when you subscribe, or when an update adds them. Any other skill in
   the team's `sources` is only offered. Add it from **Skills ▸ Add Skills…** with that source.
+
+- `[agents]` and `[instructions]` work the same way: the names in `install` are written when you subscribe or an update
+  adds them, into each tool's folder (see [Your agents and instructions](agents-and-instructions.md)). One you wrote
+  or edited yourself is left as it is, and a team dropping one never removes it.
 
 To publish a change, push to the repository.
 

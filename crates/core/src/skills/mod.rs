@@ -2,6 +2,9 @@
 //! into `~/.agents/skills/<name>`, linked into the skills folder of each client that keeps its own, and recorded in
 //! the lock the CLI keeps. Patchbay and `npx skills` manage the same skills, and neither loses track of the other's.
 //!
+//! [`Folders::project`] is the same for one project, as `npx skills add` without `-g` has it: `.agents/skills` in the
+//! project, a link for each client that doesn't read that, and the project's `skills-lock.json`.
+//!
 //! What's in a client's folder that no lock records, a folder or a link of someone's own, is never replaced or
 //! removed.
 
@@ -10,6 +13,7 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::clients::Client;
 
+pub mod audit;
 pub mod discover;
 pub(crate) mod fetch;
 mod hash;
@@ -17,6 +21,7 @@ mod lock;
 pub mod request;
 pub mod source;
 
+pub use audit::{Finding, Rule, Severity};
 pub use discover::Found;
 pub use hash::folder_hash;
 pub use lock::{Entry, Lock};
@@ -42,6 +47,10 @@ pub enum SkillsError {
     AlreadyKept(String),
     #[error("{0} reads every skill in ~/.agents/skills, so it can't be left out of one")]
     ReadsStore(String),
+    #[error(
+        "That's your home folder, not a project: leave --project off to install for every project"
+    )]
+    HomeIsNoProject,
     #[error("{0} can't be read, so it's left as it is: move it aside and try again")]
     UnreadableLock(String),
     /// A file or folder couldn't be read or written: what went wrong, by its kind for a caller to match on, and as it
@@ -73,6 +82,8 @@ pub struct Folders {
     lock: PathBuf,
     /// Folders chosen in Settings in place of a client's own.
     chosen: Vec<(Client, PathBuf)>,
+    /// The project installed into; none for every project.
+    project: Option<PathBuf>,
 }
 
 impl Folders {
@@ -84,6 +95,7 @@ impl Folders {
             config: home.join(".config"),
             lock: home.join(".agents/.skill-lock.json"),
             chosen: Vec::new(),
+            project: None,
             home,
         }
     }
@@ -126,13 +138,40 @@ impl Folders {
         folders
     }
 
+    /// The folders for the project in `folder` alone. Clients are still detected under the home folder, and the
+    /// folders chosen in Settings, which are the person's own, don't apply.
+    pub fn project(&self, folder: impl Into<PathBuf>) -> Result<Folders, SkillsError> {
+        let folder = folder.into();
+        let same = |a: &Path, b: &Path| matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b);
+        if same(&folder, &self.home) {
+            return Err(SkillsError::HomeIsNoProject);
+        }
+        Ok(Folders {
+            lock: folder.join("skills-lock.json"),
+            chosen: Vec::new(),
+            project: Some(folder),
+            ..self.clone()
+        })
+    }
+
+    /// The lock that records what's installed in these folders.
+    pub fn read_lock(&self) -> Lock {
+        match &self.project {
+            Some(project) => Lock::read_project(&self.lock, project),
+            None => Lock::read(&self.lock),
+        }
+    }
+
     pub fn home(&self) -> &Path {
         &self.home
     }
 
-    /// Where every skill is kept: `~/.agents/skills`.
+    /// Where every skill is kept: `~/.agents/skills`, or `.agents/skills` in the project.
     pub fn store(&self) -> PathBuf {
-        self.home.join(".agents/skills")
+        self.project
+            .as_ref()
+            .unwrap_or(&self.home)
+            .join(".agents/skills")
     }
 
     pub fn lock(&self) -> &Path {
@@ -150,6 +189,14 @@ impl Folders {
 
     /// The skills folder `client` reads unless Settings chooses another, as the `skills` CLI has it.
     pub fn usual(&self, client: Client) -> Option<PathBuf> {
+        // In a project every client but Claude Code reads `.agents/skills` itself.
+        if let Some(project) = &self.project {
+            return match client {
+                Client::ClaudeCode => Some(project.join(".claude/skills")),
+                Client::ClaudeDesktop | Client::Omp | Client::Pig => None,
+                _ => Some(self.store()),
+            };
+        }
         match client {
             Client::ClaudeCode => Some(self.claude.join("skills")),
             Client::Codex | Client::Pi => Some(self.store()),
@@ -281,8 +328,13 @@ impl Preview {
             .collect()
     }
 
-    /// What the lock records for `found`.
-    fn entry(&self, found: &Found) -> Entry {
+    /// What a look through `found`'s files turns up, before anything is installed.
+    pub fn audit(&self, found: &Found) -> Result<Vec<Finding>, SkillsError> {
+        Ok(audit::scan(&found.path)?)
+    }
+
+    /// What the lock records for `found`. A project's lock holds the content hash whatever the source.
+    fn entry(&self, found: &Found, folders: &Folders) -> Entry {
         let folder = found
             .path
             .strip_prefix(&self.fetched.root)
@@ -295,7 +347,7 @@ impl Preview {
             format!("{folder}/SKILL.md")
         };
         let folder_hash = match self.source.kind {
-            Kind::Github => self.fetched.tree_hash(&folder),
+            Kind::Github if folders.project.is_none() => self.fetched.tree_hash(&folder),
             _ => None,
         }
         .or_else(|| folder_hash(&found.path).ok())
@@ -310,6 +362,7 @@ impl Preview {
             plugin: found.plugin.clone(),
             installed_at: None,
             updated_at: None,
+            copied: false,
         }
     }
 }
@@ -323,6 +376,8 @@ pub struct Installed {
     pub linked: Vec<Client>,
     /// The clients whose folder already holds something else of that name, left as it is.
     pub blocked: Vec<Client>,
+    /// What a look through its files turned up.
+    pub findings: Vec<Finding>,
 }
 
 /// Installs each of `chosen` from `preview` and links it into each of `clients`' folders.
@@ -346,6 +401,7 @@ pub fn install(
     for found in chosen {
         let folder = folder_name(&found.name);
         let target = folders.store().join(&folder);
+        let findings = audit::scan(&found.path)?;
         copy_into_place(&found.path, &target)?;
         let (linked, blocked) = link(folders, &folder, clients)?;
         // A skill renamed in its frontmatter but kept in the same folder replaces the old name.
@@ -355,7 +411,7 @@ pub fn install(
         {
             lock.remove(&old);
         }
-        lock.set(&found.name, &preview.entry(found), now);
+        lock.set(&found.name, &preview.entry(found, folders), now);
         // Recorded as each is put in place, so a failure later never leaves one in the store unrecorded.
         lock.write(folders.lock())?;
         installed.push(Installed {
@@ -363,13 +419,14 @@ pub fn install(
             folder: target,
             linked,
             blocked,
+            findings,
         });
     }
     Ok(installed)
 }
 
 fn read_lock(folders: &Folders) -> Result<Lock, SkillsError> {
-    let lock = Lock::read(folders.lock());
+    let lock = folders.read_lock();
     if lock.unreadable() {
         return Err(SkillsError::UnreadableLock(
             folders.lock().display().to_string(),
@@ -601,6 +658,7 @@ pub fn take_over(folders: &Folders, folder: &str, now: &Stamp) -> Result<TakenOv
         plugin: None,
         installed_at: None,
         updated_at: None,
+        copied: false,
     };
     lock.set(&name, &entry, now);
     lock.write(folders.lock())?;
@@ -734,7 +792,7 @@ impl Skill {
 
 /// Every skill in the store or in any client's folder, by folder name.
 pub fn list(folders: &Folders) -> Vec<Skill> {
-    let lock = Lock::read(folders.lock());
+    let lock = folders.read_lock();
     let store = folders.store();
     let folders_in = |path: &Path| -> Vec<String> {
         fs::read_dir(path)
@@ -825,6 +883,8 @@ pub struct Update {
     pub changes: Vec<Change>,
     /// The hash of the skill as it was found, so applying it puts in place what was listed and nothing newer.
     pub hash: String,
+    /// What a look through the files it adds or changes turns up.
+    pub findings: Vec<Finding>,
 }
 
 /// What [`check`] found: the updates, and the skills it couldn't check and why.
@@ -900,6 +960,14 @@ pub fn check(
             ));
             continue;
         }
+        // The CLI's copies sit in the clients' folders, which putting one in the store wouldn't reach.
+        if entry.copied {
+            checked.unchecked.push((
+                name,
+                "the skills CLI installed it as copies, so update it with npx skills".to_string(),
+            ));
+            continue;
+        }
         let key = (entry.source_url.clone(), entry.reference.clone());
         match by_source.iter_mut().find(|(k, _)| *k == key) {
             Some((_, skills)) => skills.push((name, entry)),
@@ -961,6 +1029,18 @@ pub fn check(
                 continue;
             }
             let changes = changes(&target, &from);
+            let mut findings = match audit::scan(&from) {
+                Ok(findings) => findings,
+                Err(error) => {
+                    checked.unchecked.push((name, error.to_string()));
+                    continue;
+                }
+            };
+            findings.retain(|finding| {
+                changes.iter().any(|change| {
+                    matches!(change, Change::Added(path) | Change::Changed(path) if *path == finding.file)
+                })
+            });
             let hash = latest.unwrap_or_default();
             if let Some(listed) = listed {
                 let as_listed = listed
@@ -986,10 +1066,38 @@ pub fn check(
                 source: entry.source.clone(),
                 changes,
                 hash,
+                findings,
             });
         }
     }
     Ok(checked)
+}
+
+/// What a look through each installed skill turns up, or only those `names` gives: each skill's name with its
+/// findings, none for a clean one.
+pub fn audit_installed(
+    folders: &Folders,
+    names: &[String],
+) -> Result<Vec<(String, Vec<Finding>)>, SkillsError> {
+    let wanted: Vec<String> = names.iter().map(|name| folder_name(name)).collect();
+    let skills = list(folders);
+    if let Some(missing) = wanted
+        .iter()
+        .find(|wanted| !skills.iter().any(|skill| &&skill.folder == wanted))
+    {
+        return Err(SkillsError::NotInstalled(missing.clone()));
+    }
+    skills
+        .into_iter()
+        .filter(|skill| wanted.is_empty() || wanted.contains(&skill.folder))
+        .filter_map(|skill| {
+            let folder = skill.path.as_ref()?.parent()?.to_path_buf();
+            Some(match audit::scan(&folder) {
+                Ok(findings) => Ok((skill.name, findings)),
+                Err(error) => Err(error.into()),
+            })
+        })
+        .collect()
 }
 
 /// The files that differ between the skill folder `old` and `new`, by path.

@@ -158,6 +158,8 @@ pub struct Resolved {
     /// How to ask for each secret, by Keychain account.
     pub secrets: BTreeMap<String, SecretPrompt>,
     pub skills: SkillsSpec,
+    pub agents: SkillsSpec,
+    pub instructions: SkillsSpec,
     pub problems: Vec<Problem>,
 }
 
@@ -372,6 +374,29 @@ pub fn resolve(layers: &[Layer]) -> Resolved {
     }
     resolved.skills.sources.dedup();
     resolved.skills.install.dedup();
+    for layer in layers {
+        let manifest = &layer.manifest;
+        resolved
+            .agents
+            .sources
+            .extend(manifest.agents.sources.iter().cloned());
+        resolved
+            .agents
+            .install
+            .extend(manifest.agents.install.iter().cloned());
+        resolved
+            .instructions
+            .sources
+            .extend(manifest.instructions.sources.iter().cloned());
+        resolved
+            .instructions
+            .install
+            .extend(manifest.instructions.install.iter().cloned());
+    }
+    for spec in [&mut resolved.agents, &mut resolved.instructions] {
+        spec.sources.dedup();
+        spec.install.dedup();
+    }
 
     let mut namespaces: BTreeMap<String, String> = BTreeMap::new();
     for (name, draft) in drafts {
