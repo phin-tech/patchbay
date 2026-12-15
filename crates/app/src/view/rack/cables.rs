@@ -130,7 +130,11 @@ pub fn paint(
                 window.paint_path(path, color);
             }
         };
-    for (_, shape) in shapes {
+    for (color, shape) in shapes {
+        let shadow = Hsla {
+            a: shadow.a * color.a,
+            ..shadow
+        };
         stroke(shape, width * 0.5, width * 1.4, width * 1.2, shadow, window);
     }
     for (color, shape) in shapes {
@@ -164,11 +168,16 @@ fn plug(centre: Point<Pixels>, color: Hsla, width: f32, window: &mut Window) {
             .corner_radii(px(radius)),
         );
     };
-    disc(width * 1.9, hsla(0., 0., 0., 0.35), width * 0.5, window);
+    disc(
+        width * 1.9,
+        hsla(0., 0., 0., 0.35 * color.a),
+        width * 0.5,
+        window,
+    );
     disc(width * 1.8, darker(color, 0.3), 0., window);
     disc(width * 1.55, color, -width * 0.1, window);
-    disc(width * 0.9, hsla(0., 0., 0.78, 1.), 0., window);
-    disc(width * 0.5, hsla(0., 0., 0.45, 1.), 0., window);
+    disc(width * 0.9, hsla(0., 0., 0.78, color.a), 0., window);
+    disc(width * 0.5, hsla(0., 0., 0.45, color.a), 0., window);
 }
 
 fn darker(color: Hsla, by: f32) -> Hsla {
@@ -181,7 +190,7 @@ fn darker(color: Hsla, by: f32) -> Hsla {
 fn shine(color: Hsla) -> Hsla {
     Hsla {
         l: (color.l + 0.3).min(0.95),
-        a: 0.55,
+        a: 0.55 * color.a,
         ..color
     }
 }

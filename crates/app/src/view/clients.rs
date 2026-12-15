@@ -69,12 +69,58 @@ impl MainView {
         cx.notify();
     }
 
-    pub(super) fn client_list(&self, cx: &Context<Self>) -> AnyElement {
+    /// Clients matching the filter, ordered connected first, then installed, then not found.
+    pub(super) fn ordered_clients(&self, cx: &App) -> Vec<&ClientRow> {
         let query = Query::plain(&self.filter_text(Place::Clients, cx));
-        let shown = self
+        let mut shown: Vec<&ClientRow> = self
             .clients
             .iter()
-            .filter(|row| query.matches(&[row.client.name(), row.client.slug()]));
+            .filter(|row| query.matches(&[row.client.name(), row.client.slug()]))
+            .collect();
+        shown.sort_by_key(|row| (!row.connected(), !row.installed));
+        shown
+    }
+
+    pub(super) fn client_list(&self, cx: &Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        let shown = self.ordered_clients(cx);
+        let (present, missing): (Vec<&ClientRow>, Vec<&ClientRow>) = shown
+            .into_iter()
+            .partition(|row| row.installed || row.connected());
+        let nothing_matches = present.is_empty() && missing.is_empty() && !self.clients.is_empty();
+        let render_row = |row: &ClientRow, muted: bool, cx: &Context<Self>| {
+            let client = row.client;
+            let given = self.given(row);
+            let gets = if row.choice.profile == "default" {
+                t!("Every server").into_owned()
+            } else if given.is_empty() {
+                t!("No servers").into_owned()
+            } else {
+                given.join(", ")
+            };
+            let chosen = self.client == Some(client);
+            list_row(chosen, cx)
+                .id(SharedString::from(format!("client-row-{}", client.slug())))
+                .items_center()
+                .when(muted && !chosen, |this| this.opacity(0.65))
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .child(div().font_medium().truncate().child(client.name()))
+                        .when(row.installed || row.connected(), |this| {
+                            this.child(
+                                div()
+                                    .text_sm()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .truncate()
+                                    .child(gets),
+                            )
+                        }),
+                )
+                .child(client_badge(row).xsmall())
+                .on_click(cx.listener(move |this, _, _, cx| this.choose_client(client, cx)))
+        };
         v_flex()
             .size_full()
             .child(self.panel_header(t!("Clients"), cx))
@@ -84,38 +130,26 @@ impl MainView {
                     .id("client-list")
                     .flex_1()
                     .overflow_y_scroll()
-                    .child(v_flex().children(shown.map(|row| {
-                        let client = row.client;
-                        let given = self.given(row);
-                        let gets = if row.choice.profile == "default" {
-                            t!("Every server").into_owned()
-                        } else if given.is_empty() {
-                            t!("No servers").into_owned()
-                        } else {
-                            given.join(", ")
-                        };
-                        list_row(self.client == Some(client), cx)
-                            .id(SharedString::from(format!("client-row-{}", client.slug())))
-                            .child(
-                                v_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(div().truncate().child(client.name()))
-                                    .when(row.installed, |this| {
-                                        this.child(
-                                            div()
-                                                .text_sm()
-                                                .text_color(cx.theme().muted_foreground)
-                                                .truncate()
-                                                .child(gets),
-                                        )
-                                    }),
-                            )
-                            .child(client_badge(row).xsmall())
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| this.choose_client(client, cx)),
-                            )
-                    }))),
+                    .when(nothing_matches, |this| {
+                        this.child(div().p_3().child(hint(t!("No clients match."), cx)))
+                    })
+                    .child(
+                        v_flex()
+                            .children(present.into_iter().map(|row| render_row(row, false, cx)))
+                            .when(!missing.is_empty(), |this| {
+                                this.child(
+                                    div()
+                                        .px_3()
+                                        .pt_3()
+                                        .pb_1()
+                                        .text_xs()
+                                        .font_semibold()
+                                        .text_color(theme.muted_foreground)
+                                        .child(t!("Not on this Mac").into_owned()),
+                                )
+                                .children(missing.into_iter().map(|row| render_row(row, true, cx)))
+                            }),
+                    ),
             )
             .into_any_element()
     }
@@ -515,11 +549,15 @@ impl MainView {
                 layout,
                 ..row.choice.clone()
             };
-            shell::chip(row.choice.layout == layout, cx)
+            let selected = row.choice.layout == layout;
+            shell::chip(selected, cx)
                 .id(SharedString::from(format!(
                     "layout-{}-{layout:?}",
                     client.slug()
                 )))
+                .when(!selected, |chip| {
+                    chip.border_1().border_color(cx.theme().border)
+                })
                 .text_sm()
                 .child(label.into_owned())
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -546,6 +584,9 @@ impl MainView {
         let chip = |id: String, label: String, showing: bool, given: Given, cx: &Context<Self>| {
             shell::chip(showing, cx)
                 .id(SharedString::from(id))
+                .when(!showing, |chip| {
+                    chip.border_1().border_color(cx.theme().border)
+                })
                 .text_sm()
                 .child(label)
                 .on_click(cx.listener(move |this, _, window, cx| {

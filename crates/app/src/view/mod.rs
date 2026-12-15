@@ -23,7 +23,7 @@ use typecase::Toast;
 use typecase::help::{HelpEvent, KeyHelp};
 use typecase::overlay;
 use typecase::palette::{CommandPalette, PaletteEvent};
-use typecase::shell::{self, Footer, Lead};
+use typecase::shell::{self, Lead};
 
 use crate::commands::{self, COMMANDS};
 use crate::gateway::Running;
@@ -92,8 +92,8 @@ impl ClientRow {
 }
 
 /// The sidebar's width, and the list panel's, in rems, from points.
-const SIDEBAR_WIDTH: f32 = 180. / 13.;
-const LIST_WIDTH: f32 = 250. / 13.;
+const SIDEBAR_WIDTH: f32 = 168. / 13.;
+const LIST_WIDTH: f32 = 236. / 13.;
 
 /// Opens a window on the app; with `remembered`, where the last one was when the app quit.
 pub fn open(remembered: bool, cx: &mut App) -> Option<AnyWindowHandle> {
@@ -117,7 +117,7 @@ pub fn open_with(
     let bounds = restored.then(|| restore::bounds(cx)).flatten();
     let options = WindowOptions {
         window_bounds: Some(bounds.unwrap_or(centered)),
-        window_min_size: Some(size(px(760.), px(420.))),
+        window_min_size: Some(size(px(820.), px(420.))),
         titlebar: Some(TitlebarOptions {
             title: Some("Patchbay".into()),
             ..gpui_kit::component::TitleBar::title_bar_options()
@@ -214,15 +214,19 @@ impl MainView {
             }
             None => Task::ready(()),
         };
-        let filter = |window: &mut Window, cx: &mut Context<Self>| {
-            cx.new(|cx| InputState::new(window, cx).placeholder(t!("Filter").into_owned()))
+        let filter = |placeholder: String, window: &mut Window, cx: &mut Context<Self>| {
+            cx.new(|cx| InputState::new(window, cx).placeholder(placeholder))
         };
         let filters = Filters {
-            servers: filter(window, cx),
-            clients: filter(window, cx),
-            skills: filter(window, cx),
-            agents: filter(window, cx),
-            instructions: filter(window, cx),
+            servers: filter(
+                t!("Filter (is:waiting, is:write, team:…)").into_owned(),
+                window,
+                cx,
+            ),
+            clients: filter(t!("Filter").into_owned(), window, cx),
+            skills: filter(t!("Filter").into_owned(), window, cx),
+            agents: filter(t!("Filter").into_owned(), window, cx),
+            instructions: filter(t!("Filter").into_owned(), window, cx),
         };
         // The list follows what's typed; Return gives the keyboard back to the window and its keys.
         let follow = |field: &Entity<InputState>, window: &mut Window, cx: &mut Context<Self>| {
@@ -462,7 +466,8 @@ impl MainView {
     /// Shows the palette over the window. What's chosen runs here, as if from its menu, once the palette has gone
     /// and given focus back.
     fn open_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let palette = cx.new(|cx| CommandPalette::new(&t!("run"), palette::commands(), window, cx));
+        let palette = cx
+            .new(|cx| CommandPalette::new(&t!("Run a command…"), palette::commands(), window, cx));
         cx.subscribe_in(
             &palette,
             window,
@@ -497,6 +502,7 @@ impl MainView {
     }
 
     fn sidebar(&self, cx: &Context<Self>) -> Div {
+        let theme = cx.theme();
         let running = cx.try_global::<Running>();
         let connected = self.clients.iter().filter(|row| row.connected()).count();
         let waiting = self
@@ -523,23 +529,62 @@ impl MainView {
                 .child(shell::count(count, cx))
                 .on_click(cx.listener(move |this, _, _, cx| this.show(place, cx)))
         };
-        let mut footer = Footer::new();
-        match running.map(|running| (&running.listening, running.url())) {
-            Some((Ok(_), Some(url))) => footer = footer.line(url),
-            Some((Err(error), _)) => {
-                footer = footer.error(t!("Not listening: %{error}", error = error).into_owned());
-            }
-            _ => footer = footer.line(t!("Starting…").into_owned()),
-        }
+        let (dot_color, gateway_line, gateway_error) =
+            match running.map(|running| (&running.listening, running.url())) {
+                Some((Ok(_), Some(url))) => (theme.success, url, false),
+                Some((Err(error), _)) => (
+                    theme.danger,
+                    t!("Not listening: %{error}", error = error).into_owned(),
+                    true,
+                ),
+                _ => (theme.warning, t!("Starting…").into_owned(), false),
+            };
+        let mut alerts = v_flex().gap_0p5().px_2().pb_1();
         if waiting > 0 {
-            footer = footer.line(t!("%{count} need you", count = waiting).into_owned());
+            let hover = theme.list_hover;
+            alerts = alerts.child(
+                h_flex()
+                    .id("sidebar-waiting")
+                    .gap_1p5()
+                    .items_center()
+                    .px_2()
+                    .py_1()
+                    .rounded(theme.radius)
+                    .cursor_pointer()
+                    .hover(move |this| this.bg(hover))
+                    .child(div().size(px(6.)).rounded_full().bg(theme.warning))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(theme.warning)
+                            .child(t!("%{count} need you", count = waiting).into_owned()),
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| this.show_waiting(window, cx))),
+            );
         }
-        match self.teams.updates.len() {
-            0 => {}
-            1 => footer = footer.line(t!("A team has changed").into_owned()),
-            count => {
-                footer = footer.line(t!("%{count} teams have changed", count = count).into_owned());
-            }
+        let team_updates = self.teams.updates.len();
+        if team_updates > 0 {
+            let hover = theme.list_hover;
+            let label = match team_updates {
+                1 => t!("A team has changed").into_owned(),
+                count => t!("%{count} teams have changed", count = count).into_owned(),
+            };
+            alerts = alerts.child(
+                h_flex()
+                    .id("sidebar-team-updates")
+                    .gap_1p5()
+                    .items_center()
+                    .px_2()
+                    .py_1()
+                    .rounded(theme.radius)
+                    .cursor_pointer()
+                    .hover(move |this| this.bg(hover))
+                    .child(div().size(px(6.)).rounded_full().bg(theme.warning))
+                    .child(div().text_sm().text_color(theme.warning).child(label))
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.run("teams.review", window, cx)),
+                    ),
+            );
         }
         v_flex()
             .flex_none()
@@ -593,6 +638,7 @@ impl MainView {
             .child(
                 v_flex()
                     .tour_target("gateway")
+                    .when(waiting > 0 || team_updates > 0, |this| this.child(alerts))
                     .child(
                         h_flex().px_2().pb_1().child(
                             Button::new("copy-url")
@@ -604,8 +650,112 @@ impl MainView {
                                 })),
                         ),
                     )
-                    .child(footer),
+                    .child(
+                        h_flex()
+                            .gap_1p5()
+                            .items_center()
+                            .px_3()
+                            .py_2()
+                            .border_t_1()
+                            .border_color(theme.border)
+                            .child(div().flex_none().size(px(7.)).rounded_full().bg(dot_color))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_xs()
+                                    .text_color(if gateway_error {
+                                        theme.danger
+                                    } else {
+                                        theme.muted_foreground
+                                    })
+                                    .child(gateway_line),
+                            ),
+                    ),
             )
+    }
+
+    /// Jumps to Servers filtered to those waiting for a key, sign-in, or fix.
+    fn show_waiting(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.place = Place::Servers;
+        self.editor = None;
+        self.exporting = None;
+        self.importing = None;
+        self.teams.subscribing = None;
+        self.teams.reviewing = None;
+        self.filters.servers.update(cx, |input, cx| {
+            input.set_value("is:waiting".to_string(), window, cx);
+        });
+        if let Some(first) = self.servers.iter().find(|server| {
+            matches!(
+                server.status,
+                Status::NeedsSecret { .. } | Status::NeedsSignIn | Status::Failed { .. }
+            )
+        }) {
+            self.server = Some(first.name.clone());
+        }
+        cx.notify();
+    }
+
+    /// Steps the chosen row up (-1) or down (1) in the active place's filtered list.
+    fn step_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let step = |len: usize, current: Option<usize>| -> Option<usize> {
+            if len == 0 {
+                return None;
+            }
+            Some(match current {
+                Some(at) => (at as isize + delta).clamp(0, (len - 1) as isize) as usize,
+                None if delta >= 0 => 0,
+                None => len - 1,
+            })
+        };
+        match self.shown(cx) {
+            Place::PatchBay | Place::Agents | Place::Instructions => {}
+            Place::Servers => {
+                let query = Query::servers(&self.filter_text(Place::Servers, cx));
+                let names: Vec<String> = self
+                    .servers
+                    .iter()
+                    .filter(|server| query.keeps_server(server))
+                    .map(|server| server.name.clone())
+                    .collect();
+                let current = self
+                    .server
+                    .as_deref()
+                    .and_then(|chosen| names.iter().position(|name| name == chosen));
+                if let Some(next) = step(names.len(), current) {
+                    self.choose_server(&names[next], cx);
+                }
+            }
+            Place::Clients => {
+                let clients: Vec<Client> = self
+                    .ordered_clients(cx)
+                    .into_iter()
+                    .map(|row| row.client)
+                    .collect();
+                let current = self
+                    .client
+                    .and_then(|chosen| clients.iter().position(|client| *client == chosen));
+                if let Some(next) = step(clients.len(), current) {
+                    self.client = Some(clients[next]);
+                    cx.notify();
+                }
+            }
+            Place::Skills => {
+                let folders = self.ordered_skills(cx);
+                let current = self
+                    .skills
+                    .chosen
+                    .as_deref()
+                    .and_then(|chosen| folders.iter().position(|folder| folder == chosen));
+                if let Some(next) = step(folders.len(), current) {
+                    self.skills.chosen = Some(folders[next].clone());
+                    self.skills.adding = None;
+                    cx.notify();
+                }
+            }
+        }
     }
 
     /// A panel's heading row: its title, and what it offers on the right.
@@ -710,7 +860,10 @@ impl MainView {
             .py_1p5()
             .border_b_1()
             .border_color(cx.theme().border)
-            .children(self.filter_for(place).map(small_field))
+            .children(
+                self.filter_for(place)
+                    .map(|field| small_field(field).cleanable(true)),
+            )
             .tour_target("filter")
     }
 
@@ -790,6 +943,26 @@ impl Render for MainView {
             } else {
                 "Typing"
             })
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if !this.focus.is_focused(window) || this.card.is_some() || this.tour.is_some() {
+                    return;
+                }
+                let mods = &event.keystroke.modifiers;
+                if mods.platform || mods.control || mods.alt {
+                    return;
+                }
+                match event.keystroke.key.as_str() {
+                    "up" | "k" => {
+                        this.step_selection(-1, cx);
+                        cx.stop_propagation();
+                    }
+                    "down" | "j" => {
+                        this.step_selection(1, cx);
+                        cx.stop_propagation();
+                    }
+                    _ => {}
+                }
+            }))
             .on_action(cx.listener(|this, action: &RunAction, window, cx| {
                 this.run(action.name, window, cx);
             }))

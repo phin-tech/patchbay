@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, StyledExt as _,
+    ActiveTheme as _, Disableable as _, IconName, Selectable as _, Sizable as _, StyledExt as _,
     button::Button, button::ButtonVariants as _, h_flex, switch::Switch, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
@@ -217,7 +217,7 @@ pub fn open(cx: &mut App) {
     {
         return;
     }
-    let bounds = Bounds::centered(None, size(px(760.), px(540.)), cx);
+    let bounds = Bounds::centered(None, size(px(760.), px(600.)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         window_min_size: Some(size(px(560.), px(360.))),
@@ -245,19 +245,27 @@ pub fn open(cx: &mut App) {
 /// The sections, in the sidebar's order.
 fn sections() -> Vec<Section> {
     vec![
-        Section::new(t!("General").into_owned(), |_, cx| general(cx)).keywords(["text", "size"]),
+        Section::new(t!("General").into_owned(), |_, cx| general(cx))
+            .icon(IconName::Settings2)
+            .keywords(["text", "size"]),
         Section::appearance(),
-        Section::new(t!("Skills").into_owned(), |_, cx| skills(cx)).keywords(["folders", "agents"]),
-        Section::new(t!("Subscriptions").into_owned(), subscriptions).keywords([
-            "teams",
-            "subscribe",
-            "git",
-            "repository",
-            "check",
-            "litellm",
-            "key",
-        ]),
-        Section::new(t!("Updates").into_owned(), |_, cx| updates(cx)).keywords(["beta", "sparkle"]),
+        Section::new(t!("Skills").into_owned(), |_, cx| skills(cx))
+            .icon(IconName::BookOpen)
+            .keywords(["folders", "agents"]),
+        Section::new(t!("Subscriptions").into_owned(), subscriptions)
+            .icon(IconName::Globe)
+            .keywords([
+                "teams",
+                "subscribe",
+                "git",
+                "repository",
+                "check",
+                "litellm",
+                "key",
+            ]),
+        Section::new(t!("Updates").into_owned(), |_, cx| updates(cx))
+            .icon(IconName::RefreshCw)
+            .keywords(["beta", "sparkle"]),
     ]
 }
 
@@ -382,7 +390,7 @@ fn general(cx: &mut App) -> Div {
     let settings = current(cx);
     v_flex()
         .p_4()
-        .gap_6()
+        .gap_5()
         .child(part(
             t!("Startup"),
             v_flex()
@@ -601,7 +609,7 @@ fn subscriptions(window: &mut Window, cx: &mut App) -> Div {
     };
     v_flex()
         .p_4()
-        .gap_6()
+        .gap_5()
         .child(part(
             t!("Changes"),
             v_flex()

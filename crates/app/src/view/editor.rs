@@ -411,12 +411,32 @@ impl MainView {
                     )
                 }),
         );
+        let empty_paste = matches!(
+            (&editor.mode, &editor.body),
+            (Editing::New, Body::Paste { field, .. }) if field.read(cx).value().trim().is_empty()
+        );
         let preview = match &editor.read {
             Ok(servers) => v_flex().gap_3().children(
                 servers
                     .iter()
                     .map(|server| self.pasted(server, &editor.mode, cx)),
             ),
+            Err(_) if empty_paste => v_flex()
+                .gap_2()
+                .child(hint(t!("Examples of what you can paste:"), cx))
+                .child(
+                    v_flex()
+                        .gap_1p5()
+                        .child(h_flex().child(shell::code_chip("https://mcp.linear.app/mcp", cx)))
+                        .child(h_flex().child(shell::code_chip(
+                            "npx -y @modelcontextprotocol/server-filesystem ~",
+                            cx,
+                        )))
+                        .child(h_flex().child(shell::code_chip(
+                            r#"{ "mcpServers": { "github": { "url": "…" } } }"#,
+                            cx,
+                        ))),
+                ),
             Err(reason) => v_flex().child(
                 div()
                     .text_base()

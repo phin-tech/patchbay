@@ -37,10 +37,10 @@ impl MainView {
             self._fields.push(cx.subscribe_in(
                 &field,
                 window,
-                move |this, _, event: &InputEvent, window, cx| {
-                    if matches!(event, InputEvent::PressEnter { .. }) {
-                        this.save_secret(&account, window, cx);
-                    }
+                move |this, _, event: &InputEvent, window, cx| match event {
+                    InputEvent::Change => cx.notify(),
+                    InputEvent::PressEnter { .. } => this.save_secret(&account, window, cx),
+                    _ => {}
                 },
             ));
             self.secrets.insert(secret.account, field);
@@ -254,6 +254,7 @@ impl MainView {
                             !adding && self.server.as_deref() == Some(server.name.as_str());
                         list_row(chosen, cx)
                             .id(SharedString::from(format!("server-row-{name}")))
+                            .items_center()
                             .child(
                                 v_flex()
                                     .flex_1()
@@ -267,7 +268,7 @@ impl MainView {
                                             .child(server.target.clone()),
                                     ),
                             )
-                            .child(status_badge(&server.status, true))
+                            .child(list_status(&server.status, cx))
                             .child(self.enabled_switch(server, cx))
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.choose_server(&name, cx)),
@@ -354,19 +355,25 @@ impl MainView {
             // A team's server is turned off with the switch in its row; only your own can be taken out, or the whole
             // team.
             .when(!mine, |row| {
-                row.child(
-                    button("remove-team", t!("Remove Team").into_owned()).on_click(
-                        cx.listener(|this, _, window, cx| this.remove_chosen_team(window, cx)),
-                    ),
-                )
+                row.child(div().w(px(1.)).h(rems(1.)).mx_0p5().bg(theme.border))
+                    .child(
+                        button("remove-team", t!("Remove Team").into_owned())
+                            .text_color(theme.danger)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.remove_chosen_team(window, cx)
+                            })),
+                    )
             })
             .when(mine, |row| {
-                row.child(
-                    button("remove-server", t!("Remove").into_owned()).on_click(cx.listener({
-                        let name = name.clone();
-                        move |this, _, window, cx| this.remove_server(&name, window, cx)
-                    })),
-                )
+                row.child(div().w(px(1.)).h(rems(1.)).mx_0p5().bg(theme.border))
+                    .child(
+                        button("remove-server", t!("Remove").into_owned())
+                            .text_color(theme.danger)
+                            .on_click(cx.listener({
+                                let name = name.clone();
+                                move |this, _, window, cx| this.remove_server(&name, window, cx)
+                            })),
+                    )
             });
         let signing_in = self.signing_in.contains(&name);
         let secrets = shown_secrets(server, &self.replacing);
@@ -668,12 +675,16 @@ impl MainView {
             return div().into_any_element();
         };
         let account = secret.account.clone();
+        let empty = field.read(cx).value().trim().is_empty();
         v_flex()
             .gap_1()
+            .min_w_0()
             .child(
                 h_flex()
                     .gap_2()
-                    .child(div().text_base().child(secret.prompt.clone()))
+                    .min_w_0()
+                    .flex_wrap()
+                    .child(div().text_base().min_w_0().child(secret.prompt.clone()))
                     .when_some(secret.help.clone(), |row, help| {
                         row.child(
                             Button::new(SharedString::from(format!("help-{account}")))
@@ -687,9 +698,12 @@ impl MainView {
             .child(
                 h_flex()
                     .gap_2()
+                    .min_w_0()
+                    .flex_wrap()
                     .child(
                         div()
                             .flex_1()
+                            .min_w(rems(12.))
                             .max_w(rems(360. / 13.))
                             .child(small_field(field).mask_toggle()),
                     )
@@ -697,6 +711,7 @@ impl MainView {
                         Button::new(SharedString::from(format!("save-{account}")))
                             .primary()
                             .xsmall()
+                            .disabled(empty)
                             .label(t!("Keep in Keychain").into_owned())
                             .on_click(cx.listener({
                                 let account = account.clone();
@@ -706,6 +721,39 @@ impl MainView {
             )
             .into_any_element()
     }
+}
+
+/// Compact status indicator for a server list row: a colored dot with a short label when action is needed.
+fn list_status(status: &Status, cx: &App) -> Div {
+    let theme = cx.theme();
+    let (dot, label, text_color) = match status {
+        Status::Running => (theme.success, None, theme.success),
+        Status::Starting => (theme.warning, Some(t!("Starting…")), theme.muted_foreground),
+        Status::Idle => (theme.muted_foreground, None, theme.muted_foreground),
+        Status::Off => (
+            theme.muted_foreground,
+            Some(t!("Off")),
+            theme.muted_foreground,
+        ),
+        Status::NeedsSecret { .. } => (theme.warning, Some(t!("Secret")), theme.warning),
+        Status::NeedsSignIn => (theme.warning, Some(t!("Sign in")), theme.warning),
+        Status::Failed { .. } => (theme.danger, Some(t!("Failed")), theme.danger),
+    };
+    h_flex()
+        .flex_none()
+        .items_center()
+        .gap_1()
+        .child(div().size(px(7.)).rounded_full().bg(dot))
+        .when_some(label, |row, words| {
+            row.child(
+                div()
+                    .text_xs()
+                    .font_medium()
+                    .text_color(text_color)
+                    .whitespace_nowrap()
+                    .child(words.into_owned()),
+            )
+        })
 }
 
 /// A server's state as a badge: small in a list, with its words in full beside the server's own name.

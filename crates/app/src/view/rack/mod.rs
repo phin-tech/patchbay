@@ -33,6 +33,24 @@ use hardware::*;
 use layout::{Column, Module, Rect};
 use look::{Look, lead_color, wired_color};
 
+/// What the pointer is over on the rack, so unrelated Cables dim and the hovered one stands out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Hovered {
+    Client(Client),
+    Port(Port),
+    Pair(Pair),
+}
+
+impl Hovered {
+    fn keeps(&self, pair: &Pair) -> bool {
+        match self {
+            Hovered::Client(client) => pair.0 == *client,
+            Hovered::Port(port) => &pair.1 == port,
+            Hovered::Pair(exact) => pair == exact,
+        }
+    }
+}
+
 /// The patch bay's own state: its Cables, the layout they were last hung on, and any Cable being dragged.
 #[derive(Default)]
 pub struct Rack {
@@ -44,12 +62,22 @@ pub struct Rack {
     /// Where the rack's top left was last drawn in the window, which a pointer's place is read against.
     origin: Rc<Cell<Point<Pixels>>>,
     drag: Option<Drag>,
+    hovered: Option<Hovered>,
 }
 
 impl Rack {
     /// Drops any Cable being dragged where it was, as when the window shows another place.
     pub fn stop_dragging(&mut self) {
         self.drag = None;
+        self.hovered = None;
+    }
+
+    pub(super) fn set_hovered(&mut self, target: Hovered, entered: bool) {
+        if entered {
+            self.hovered = Some(target);
+        } else if self.hovered.as_ref() == Some(&target) {
+            self.hovered = None;
+        }
     }
 
     fn spot(&self, at: Point<Pixels>) -> Spot {
@@ -352,6 +380,17 @@ impl MainView {
         let folders = super::skills::skill_folders(cx);
         let patched = self.patched(&shown, cx);
         let drag = self.rack.drag.clone();
+        let focus = drag
+            .as_ref()
+            .map(|drag| Hovered::Client(drag.pressed.0))
+            .or_else(|| self.rack.hovered.clone());
+        let tone = |color: Hsla, pair: &Pair| {
+            if focus.as_ref().is_none_or(|target| target.keeps(pair)) {
+                color
+            } else {
+                Hsla { a: 0.18, ..color }
+            }
+        };
         let held = drag.as_ref().and_then(|drag| drag.held.clone());
         let mut leads: Vec<Lead> = patched
             .iter()
@@ -367,7 +406,7 @@ impl MainView {
                 let (from, to) = rack.cable(client, server)?;
                 Some(Lead {
                     key: Hung::Plugged(pair.clone()),
-                    color: lead_color(pair.0),
+                    color: tone(lead_color(pair.0), &pair),
                     from,
                     to,
                 })
@@ -393,7 +432,7 @@ impl MainView {
                 };
                 leads.push(Lead {
                     key: Hung::Plugged(pair.clone()),
-                    color,
+                    color: tone(color, &pair),
                     from,
                     to,
                 });

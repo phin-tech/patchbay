@@ -562,6 +562,35 @@ impl MainView {
             .find(|skill| &skill.folder == folder)
     }
 
+    /// The skills matching the filter, in the list's order, by folder.
+    pub(super) fn ordered_skills(&self, cx: &App) -> Vec<String> {
+        let folders = skill_folders(cx);
+        let query = Query::plain(&self.filter_text(Place::Skills, cx));
+        let from = |skill: &Skill| match &skill.keeper {
+            Keeper::Locked(entry) if entry.taken_over(&folders) => t!("This Mac").into_owned(),
+            Keeper::Locked(entry) => entry.source.clone(),
+            Keeper::Unmanaged => t!("Your own").into_owned(),
+        };
+        let mut shown: Vec<(&Skill, String)> = self
+            .skills
+            .list
+            .iter()
+            .map(|skill| (skill, from(skill)))
+            .filter(|(skill, from)| {
+                query.matches(&[
+                    &skill.name,
+                    skill.description.as_deref().unwrap_or(""),
+                    from,
+                ])
+            })
+            .collect();
+        shown.sort_by_key(|(skill, _)| !query.matches(&[&skill.name]));
+        shown
+            .into_iter()
+            .map(|(skill, _)| skill.folder.clone())
+            .collect()
+    }
+
     pub(super) fn skill_list(&self, cx: &Context<Self>) -> AnyElement {
         let header = self.panel_header(t!("Skills"), cx).child(
             Button::new("add-skills")
@@ -652,7 +681,31 @@ impl MainView {
             return self.adding_panel(adding, cx);
         }
         let Some(skill) = self.chosen_skill() else {
-            return div().into_any_element();
+            return v_flex()
+                .size_full()
+                .items_center()
+                .justify_center()
+                .gap_3()
+                .p_6()
+                .child(
+                    div()
+                        .text_lg()
+                        .font_semibold()
+                        .child(t!("No skills yet").into_owned()),
+                )
+                .child(hint(
+                    t!("Add some from a repository, as npx skills add does."),
+                    cx,
+                ))
+                .child(
+                    Button::new("add-first-skill")
+                        .primary()
+                        .label(t!("Add Skills…").into_owned())
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.run("skills.add", window, cx)),
+                        ),
+                )
+                .into_any_element();
         };
         let update = self.skills.updates.get(&skill.name);
         let badge = match &skill.keeper {
@@ -684,6 +737,7 @@ impl MainView {
                             Button::new("remove-skill")
                                 .ghost()
                                 .xsmall()
+                                .text_color(cx.theme().danger)
                                 .label(t!("Remove").into_owned())
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.run("skills.remove", window, cx);

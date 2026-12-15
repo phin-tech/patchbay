@@ -46,12 +46,24 @@ pub fn entries() -> Vec<Entry> {
     entries
 }
 
-/// What the palette lists: each Command in the menus but its own, with its menu and its key. Choosing one says its
-/// name.
+/// What the palette lists: each Command in the menus but its own, with its menu and its key. Patchbay's own
+/// workflows come ahead of standard macOS app/window housekeeping so opening ⌘K surfaces useful actions first.
 pub fn commands() -> Vec<Command> {
-    entries()
+    let mut entries: Vec<Entry> = entries()
         .into_iter()
         .filter(|entry| entry.name != NAME)
+        .collect();
+    entries.sort_by_key(|entry| match entry.name.split('.').next().unwrap_or("") {
+        "servers" | "teams" | "gateway" => 0,
+        "clients" => 1,
+        "skills" => 2,
+        "view" => 3,
+        "file" => 4,
+        "window" => 5,
+        _ => 6,
+    });
+    entries
+        .into_iter()
         .map(|entry| {
             let command = Command::new(entry.label, entry.name).group(entry.menu.to_string());
             match shortcuts::key_for(entry.name) {
