@@ -315,15 +315,15 @@ pub(super) fn jack(
     rem: f32,
     look: Look,
 ) -> Stateful<Div> {
-    let across = rem * 1.2;
-    let hole = rem * 0.62;
+    let across = rem * 1.1;
+    let hole = rem * 0.56;
     let hover = look.print;
     v_flex()
         .id(id)
         .absolute()
-        .left(px(centre.x - rem))
-        .top(px(centre.y - rem * 1.75))
-        .w(px(rem * 2.))
+        .left(px(centre.x - rem * 0.75))
+        .top(px(centre.y - rem * 1.7))
+        .w(px(rem * 1.5))
         .items_center()
         .cursor(CursorStyle::OpenHand)
         .child(

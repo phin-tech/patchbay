@@ -102,12 +102,12 @@ const EAR: f32 = 1.6;
 const MARGIN: f32 = 0.8;
 const BETWEEN: f32 = 0.3;
 /// The width of a module's face, the label and switches, in rems: a client's has its power and layout too.
-const CLIENT_FACE: f32 = 16.;
-const SERVER_FACE: f32 = 12.;
+const CLIENT_FACE: f32 = 15.5;
+const SERVER_FACE: f32 = 11.2;
 /// From one jack's centre to the next, in rems, room for the jack and its number above it.
-const PITCH: f32 = 1.8;
-/// The shortest a module is, in rems: room for a label and a row of switches.
-const SHORTEST: f32 = 5.4;
+const PITCH: f32 = 1.55;
+/// The shortest a module is, in rems: room for a full-width label tape and controls below it.
+const SHORTEST: f32 = 6.4;
 /// A skill's module, which has only its label, and the plate over them.
 const SKILL: f32 = 4.2;
 const DIVIDER: f32 = 1.6;
@@ -133,7 +133,7 @@ pub fn layout(
     let ear = EAR * rem;
     let inner = width - 2. * ear;
     // A wide window gives the Cables more room to hang, and the jacks the rest, the same on both sides.
-    let gap = (inner * 0.15).max(GAP * rem);
+    let gap = (inner * 0.13).max(GAP * rem);
     let jack_room = ((inner - gap - (CLIENT_FACE + SERVER_FACE) * rem) / 2.).max(PITCH * rem);
     let pitch = PITCH * rem;
     // A row below another needs room for its numbers clear of the plugs above.

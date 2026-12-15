@@ -1,5 +1,7 @@
 //! The rack's modules: one for each client, each server and each skill, with its jacks and controls.
 
+use gpui_kit::component::tooltip::Tooltip;
+
 use super::*;
 
 impl MainView {
@@ -16,7 +18,7 @@ impl MainView {
         ready: bool,
         look: Look,
         cx: &Context<Self>,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let client = row.client;
         let slug = client.slug();
         let connected = row.connected();
@@ -81,8 +83,8 @@ impl MainView {
         let selector = v_flex()
             .flex_none()
             .justify_center()
-            .gap(rems(0.25))
-            .pl(rems(0.6))
+            .gap(rems(0.18))
+            .pl(rems(0.55))
             .border_l_1()
             .border_color(Hsla {
                 a: 0.5,
@@ -96,6 +98,23 @@ impl MainView {
             .map(|(server, status)| {
                 let name = status.name.clone();
                 let spot = local_spot(module, module.jacks[server]);
+                let pair = (client, Port::Server(name.clone()));
+                let tip: SharedString = if self.plugged(&pair) {
+                    t!(
+                        "%{client} ↔ %{server} — click or drag to unplug",
+                        client = client.name(),
+                        server = name
+                    )
+                } else {
+                    t!(
+                        "%{client} ↔ %{server} — click or drag to patch",
+                        client = client.name(),
+                        server = name
+                    )
+                }
+                .into_owned()
+                .into();
+                let hovered = Hovered::Pair(pair);
                 jack(
                     SharedString::from(format!("rack-jack-{slug}-{name}")),
                     spot,
@@ -103,6 +122,11 @@ impl MainView {
                     rem,
                     look,
                 )
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .on_hover(cx.listener(move |this, entered: &bool, _, cx| {
+                    this.rack.set_hovered(hovered.clone(), *entered);
+                    cx.notify();
+                }))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -116,6 +140,12 @@ impl MainView {
         if let Some(spot) = self.rack.layout.skills_jack(at)
             && crate::view::skill_folders(cx).client(client).is_some()
         {
+            let tip: SharedString = t!(
+                "%{client} skills — drag to a skill to link",
+                client = client.name()
+            )
+            .into_owned()
+            .into();
             jacks.push(
                 jack(
                     SharedString::from(format!("rack-jack-{slug}-skills")),
@@ -125,6 +155,7 @@ impl MainView {
                     rem,
                     look,
                 )
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -140,23 +171,30 @@ impl MainView {
             ..rect
         };
         panel(module.rect, look)
+            .id(SharedString::from(format!("rack-module-client-{slug}")))
+            .on_hover(cx.listener(move |this, entered: &bool, _, cx| {
+                this.rack.set_hovered(Hovered::Client(client), *entered);
+                cx.notify();
+            }))
             .child(
                 place(local(face)).child(
-                    h_flex()
+                    v_flex()
                         .size_full()
-                        .gap(rems(0.6))
-                        .p(rems(0.55))
-                        .pl(rems(0.7))
+                        .gap(rems(0.25))
+                        .py(rems(0.42))
+                        .px(rems(0.55))
+                        .pl(rems(0.65))
+                        .child(tape)
                         .child(
-                            v_flex()
+                            h_flex()
                                 .flex_1()
                                 .min_w_0()
-                                .h_full()
+                                .items_center()
                                 .justify_between()
-                                .child(tape)
-                                .child(power),
-                        )
-                        .child(selector),
+                                .gap(rems(0.5))
+                                .child(power)
+                                .child(selector),
+                        ),
                 ),
             )
             .children(jacks)
@@ -175,7 +213,7 @@ impl MainView {
         rem: f32,
         look: Look,
         cx: &Context<Self>,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let name = server.name.clone();
         let tape = {
             let name = name.clone();
@@ -215,6 +253,23 @@ impl MainView {
                 let client = row.client;
                 let spot = local_spot(module, module.jacks[client_at]);
                 let name = name.clone();
+                let pair = (client, Port::Server(name.clone()));
+                let tip: SharedString = if self.plugged(&pair) {
+                    t!(
+                        "%{client} ↔ %{server} — click or drag to unplug",
+                        client = client.name(),
+                        server = name
+                    )
+                } else {
+                    t!(
+                        "%{client} ↔ %{server} — click or drag to patch",
+                        client = client.name(),
+                        server = name
+                    )
+                }
+                .into_owned()
+                .into();
+                let hovered = Hovered::Pair(pair);
                 jack(
                     SharedString::from(format!("rack-jack-{name}-{}", client.slug())),
                     spot,
@@ -222,6 +277,11 @@ impl MainView {
                     rem,
                     look,
                 )
+                .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                .on_hover(cx.listener(move |this, entered: &bool, _, cx| {
+                    this.rack.set_hovered(hovered.clone(), *entered);
+                    cx.notify();
+                }))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -237,7 +297,13 @@ impl MainView {
             y: 0.,
             ..module.face
         };
+        let hovered_server = Hovered::Port(Port::Server(name.clone()));
         panel(module.rect, look)
+            .id(SharedString::from(format!("rack-module-server-{name}")))
+            .on_hover(cx.listener(move |this, entered: &bool, _, cx| {
+                this.rack.set_hovered(hovered_server.clone(), *entered);
+                cx.notify();
+            }))
             .child(
                 place(local).child(
                     v_flex()
@@ -265,7 +331,7 @@ impl MainView {
         rem: f32,
         look: Look,
         cx: &Context<Self>,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let folder = skill.folder.clone();
         let ours = linkable(skill);
         let tape = {
@@ -289,9 +355,13 @@ impl MainView {
             }))
         };
         let says = if ours {
-            skill.description.clone().unwrap_or_default().to_uppercase()
+            match skill.clients.len() {
+                0 => t!("Stored · no clients").to_uppercase(),
+                1 => t!("Stored · 1 client").to_uppercase(),
+                count => t!("Stored · %{count} clients", count = count).to_uppercase(),
+            }
         } else {
-            t!("Local: one of your own, left as it is").to_uppercase()
+            t!("Local · unmanaged").to_uppercase()
         };
         let jacks: Vec<AnyElement> = if ours {
             clients
@@ -302,6 +372,26 @@ impl MainView {
                     let client = row.client;
                     let spot = local_spot(module, module.jacks[client_at]);
                     let folder = folder.clone();
+                    let pair = (client, Port::Skill(folder.clone()));
+                    let tip: SharedString = if let Some(why) = wired(skill, client, folders) {
+                        why
+                    } else if self.plugged(&pair) {
+                        t!(
+                            "%{client} ↔ %{skill} — click or drag to unlink",
+                            client = client.name(),
+                            skill = skill.name.clone()
+                        )
+                        .into_owned()
+                    } else {
+                        t!(
+                            "%{client} ↔ %{skill} — click or drag to link",
+                            client = client.name(),
+                            skill = skill.name.clone()
+                        )
+                        .into_owned()
+                    }
+                    .into();
+                    let hovered = Hovered::Pair(pair);
                     jack(
                         SharedString::from(format!("rack-jack-skill-{folder}-{}", client.slug())),
                         spot,
@@ -309,6 +399,11 @@ impl MainView {
                         rem,
                         look,
                     )
+                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                    .on_hover(cx.listener(move |this, entered: &bool, _, cx| {
+                        this.rack.set_hovered(hovered.clone(), *entered);
+                        cx.notify();
+                    }))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -327,7 +422,13 @@ impl MainView {
             y: 0.,
             ..module.face
         };
+        let hovered_skill = Hovered::Port(Port::Skill(folder.clone()));
         panel(module.rect, look)
+            .id(SharedString::from(format!("rack-module-skill-{folder}")))
+            .on_hover(cx.listener(move |this, entered: &bool, _, cx| {
+                this.rack.set_hovered(hovered_skill.clone(), *entered);
+                cx.notify();
+            }))
             .child(
                 place(local).child(
                     v_flex()
