@@ -20,8 +20,10 @@ use patchbay_core::{Home, Settings, write_atomically};
 use patchbay_gateway::{Gateway, Status, gateway_token};
 
 mod cli_install;
+pub mod clients;
 pub mod fixtures;
 mod hotkey;
+pub mod library;
 mod links;
 mod logs;
 pub mod query;
@@ -30,7 +32,15 @@ mod settings_ffi;
 pub mod teams;
 
 pub use cli_install::{CliInstallState, CliInstallStatus, cli_install_state, install_cli_link};
+pub use clients::{
+    ClientLayoutMode, ClientProfileMode, ClientReachKind, ClientRowView, ClientsSnapshotView,
+    ProfileOptionView,
+};
 pub use hotkey::{Hotkey, hotkey_from, read_hotkey};
+pub use library::{
+    DiscoveredSourceItemView, FindingFileGroupView, FindingLineView, LibraryClientLinkView,
+    LibraryItemView, LibraryKind, LibraryUpdateView,
+};
 pub use links::{PatchbayLink, link_scheme, read_patchbay_link};
 pub use logs::{LogLevel, LogSink, install_crash_reports, set_log_sink, unseen_crash_report};
 pub use query::{FilterSuggestion, server_filter_suggestions};

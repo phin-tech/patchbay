@@ -253,6 +253,7 @@ enum DriverSliceHooks {
     typealias Handler = @MainActor (String, String, Driver.Probe, NSWindow) async -> Bool?
     static var handlers: [Handler] = [
         DriverServers.handle,
+        DriverClientsLibrary.handle,
     ]
 
     static func canHandle(_ word: String) -> Bool {

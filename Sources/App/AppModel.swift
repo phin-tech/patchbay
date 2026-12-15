@@ -79,6 +79,8 @@ final class AppModel {
 
     let palette = PaletteModel()
     let servers = ServersModel()
+    let clients = ClientsModel()
+    let library = LibraryModel()
     let engine: Engine
 
     /// Hooks set by feature slices so top-level commands and navigation stay decoupled.
@@ -112,6 +114,8 @@ final class AppModel {
         }
         overview = await engine.overview()
         await servers.reload(using: self)
+        await clients.reload(using: self)
+        await library.reload(using: self)
         await onReloadSlices?()
         loaded = true
         CommandMenus.refresh()
@@ -121,6 +125,8 @@ final class AppModel {
         overview = await engine.reloadGateway()
         settings = await engine.loadSettings()
         await servers.reload(using: self)
+        await clients.reload(using: self)
+        await library.reload(using: self)
         await onReloadSlices?()
         CommandMenus.refresh()
     }
@@ -154,6 +160,10 @@ final class AppModel {
     var canSelectAdjacent: Bool {
         switch place {
         case .servers: !servers.rows.isEmpty
+        case .clients: !clients.clients.isEmpty
+        case .skills: !library.skills.isEmpty
+        case .agents: !library.agents.isEmpty
+        case .instructions: !library.instructions.isEmpty
         default: hasAdjacentItems?() ?? false
         }
     }
@@ -161,6 +171,10 @@ final class AppModel {
     func selectAdjacent(_ delta: Int) {
         switch place {
         case .servers: servers.selectAdjacent(delta)
+        case .clients: clients.selectAdjacent(delta)
+        case .skills: library.selectAdjacent(delta, for: .skill)
+        case .agents: library.selectAdjacent(delta, for: .agent)
+        case .instructions: library.selectAdjacent(delta, for: .instruction)
         default: onSelectAdjacent?(delta)
         }
     }
@@ -197,6 +211,7 @@ final class AppModel {
         showingKeysSheet = false
         palette.close()
         servers.activeSheet = nil
+        library.activeSheet = nil
         onCloseActiveSheets?()
     }
 

@@ -36,11 +36,20 @@ struct RootView: View {
         }
         .onChange(of: model.place) { _, _ in
             CommandMenus.refresh()
-            Task { await model.servers.reload(using: model) }
+            Task {
+                await model.servers.reload(using: model)
+                await model.clients.reload(using: model)
+                await model.library.reload(using: model)
+            }
         }
         .onChange(of: model.filterText) { _, _ in
-            if model.place == .servers {
-                Task { await model.servers.reload(using: model) }
+            Task {
+                switch model.place {
+                case .servers: await model.servers.reload(using: model)
+                case .clients: await model.clients.reload(using: model)
+                case .skills, .agents, .instructions: await model.library.reload(using: model)
+                case .patchBay: break
+                }
             }
         }
     }

@@ -333,28 +333,14 @@ enum ServerCommands {
 
 @MainActor
 enum ClientCommands {
-    static var all: [AppCommand] = [
-        AppCommand(
-            id: "clients.show",
-            name: "Show Clients",
-            place: MenuPlace(spot: .clients, section: 0),
-            keywords: ["tools", "claude", "codex", "cursor"]
-        ) { context in
-            context.model.place = .clients
-        },
-    ]
+    static var all: [AppCommand] {
+        ClientsCommandSet.commands
+    }
 }
 
 @MainActor
 enum LibraryCommands {
-    static var all: [AppCommand] = [
-        AppCommand(
-            id: "skills.show",
-            name: "Show Skills",
-            place: MenuPlace(spot: .library, section: 0),
-            keywords: ["skills", "store"]
-        ) { context in
-            context.model.place = .skills
-        },
-    ]
+    static var all: [AppCommand] {
+        LibraryCommandSet.commands
+    }
 }

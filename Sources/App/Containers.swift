@@ -27,20 +27,7 @@ struct ClientsContainerView: View {
     let model: AppModel
 
     var body: some View {
-        MasterDetailSplit {
-            List {
-                Section("Installed") {
-                    Label("Clients", systemImage: "macwindow.on.rectangle")
-                }
-            }
-            .listStyle(.inset)
-        } detail: {
-            ContentUnavailableView(
-                "No Client Selected",
-                systemImage: "macwindow.on.rectangle",
-                description: Text("Choose an AI client to connect it to the Patchbay gateway.")
-            )
-        }
+        ClientsWorkspaceView(model: model, clients: model.clients)
     }
 }
 
@@ -49,18 +36,12 @@ struct LibraryContainerView: View {
     let kind: LibraryPlaceKind
 
     var body: some View {
-        MasterDetailSplit {
-            List {
-                Label(kind.rawValue.capitalized, systemImage: "book.closed")
-            }
-            .listStyle(.inset)
-        } detail: {
-            ContentUnavailableView(
-                "Nothing Selected",
-                systemImage: "book.closed",
-                description: Text("Choose an item from the list.")
-            )
+        let libraryKind: LibraryKind = switch kind {
+        case .skills: .skill
+        case .agents: .agent
+        case .instructions: .instruction
         }
+        LibraryWorkspaceView(model: model, library: model.library, kind: libraryKind)
     }
 }
 
