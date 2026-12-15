@@ -251,6 +251,10 @@ pub enum Part {
     Agent,
     InstructionSource,
     Instruction,
+    ModSource,
+    Mod,
+    LayoutSource,
+    Layout,
 }
 
 impl Part {
@@ -267,6 +271,10 @@ impl Part {
             Part::Agent => "agent",
             Part::InstructionSource => "instructions from",
             Part::Instruction => "instruction",
+            Part::ModSource => "Herdr mods from",
+            Part::Mod => "Herdr mod",
+            Part::LayoutSource => "Herdr layouts from",
+            Part::Layout => "Herdr layout",
         }
     }
 }
@@ -609,6 +617,115 @@ pub fn install_skills(folders: &Folders, pending: &Pending, now: &Stamp) -> Team
     done
 }
 
+/// What installing a team's Herdr mods and layouts did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TeamHerdr {
+    pub installed: Vec<(crate::herdr::ArtifactKind, String)>,
+    pub already: Vec<(crate::herdr::ArtifactKind, String)>,
+    pub own: Vec<(crate::herdr::ArtifactKind, String)>,
+    pub failed: Vec<(String, String)>,
+}
+
+/// Installs the Herdr mods and layouts `pending` adds to the team's `install`, never overwriting shipped or
+/// person-owned files and never removing anything a team drops.
+pub fn install_herdr(folders: &crate::herdr::Folders, pending: &Pending, now: &Stamp) -> TeamHerdr {
+    use crate::herdr::{ArtifactKind, HerdrError, HerdrLock, InstallOptions};
+
+    let mut done = TeamHerdr::default();
+    let Ok(manifest) = Manifest::from_toml(&pending.text) else {
+        return done;
+    };
+    let lock = HerdrLock::read(&folders.lock).unwrap_or_default();
+
+    for (kind, part, spec) in [
+        (ArtifactKind::Mod, Part::Mod, &manifest.mods),
+        (ArtifactKind::Layout, Part::Layout, &manifest.layouts),
+    ] {
+        let mut wanted: Vec<String> = pending
+            .changes
+            .iter()
+            .filter(|change| change.part == part && change.how == How::Added)
+            .map(|change| change.name.clone())
+            .collect();
+        wanted.retain(|name| {
+            let there = match kind {
+                ArtifactKind::Mod => lock.mods.contains_key(name),
+                ArtifactKind::Layout => lock.layouts.contains_key(name),
+            };
+            if there {
+                done.already.push((kind, name.clone()));
+            }
+            !there
+        });
+        for written in &spec.sources {
+            if wanted.is_empty() {
+                break;
+            }
+            let source = match skill_source(written, pending) {
+                Ok(source) => source,
+                Err(why) => {
+                    done.failed.push((written.clone(), why));
+                    continue;
+                }
+            };
+            let prev = match crate::herdr::preview(&source, folders) {
+                Ok(prev) => prev,
+                Err(HerdrError::NoneIn(_)) => continue,
+                Err(error) => {
+                    done.failed.push((written.clone(), error.to_string()));
+                    continue;
+                }
+            };
+            let mut left = Vec::new();
+            for name in wanted {
+                let exists_in_source = match kind {
+                    ArtifactKind::Mod => prev.mods.iter().any(|m| m.found.name == name),
+                    ArtifactKind::Layout => prev.layouts.iter().any(|l| l.found.name == name),
+                };
+                if !exists_in_source {
+                    left.push(name);
+                    continue;
+                }
+                let res = match kind {
+                    ArtifactKind::Mod => crate::herdr::install(
+                        &prev,
+                        std::slice::from_ref(&name),
+                        &[],
+                        folders,
+                        &InstallOptions::default(),
+                        now,
+                    ),
+                    ArtifactKind::Layout => crate::herdr::install(
+                        &prev,
+                        &[],
+                        std::slice::from_ref(&name),
+                        folders,
+                        &InstallOptions::default(),
+                        now,
+                    ),
+                };
+                match res {
+                    Ok(_) => done.installed.push((kind, name)),
+                    Err(
+                        HerdrError::Shipped(_) | HerdrError::NotOurs(_) | HerdrError::Edited(_),
+                    ) => {
+                        done.own.push((kind, name));
+                    }
+                    Err(error) => done.failed.push((name, error.to_string())),
+                }
+            }
+            wanted = left;
+        }
+        for name in wanted {
+            done.failed.push((
+                name,
+                format!("none of the team's Herdr {} sources has it", kind.as_str()),
+            ));
+        }
+    }
+    done
+}
+
 /// What installing a team's agent definitions and instructions did, one by one, as `kind name`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TeamDefinitions {
@@ -813,6 +930,13 @@ pub fn changes(before: &Manifest, after: &Manifest) -> Vec<Change> {
             &before.instructions,
             &after.instructions,
         ),
+        (Part::ModSource, Part::Mod, &before.mods, &after.mods),
+        (
+            Part::LayoutSource,
+            Part::Layout,
+            &before.layouts,
+            &after.layouts,
+        ),
     ] {
         listed(&mut changes, source, &before.sources, &after.sources);
         listed(&mut changes, one, &before.install, &after.install);
@@ -974,6 +1098,8 @@ fn fetch_manifest(source: &Source) -> Result<(String, String, Manifest), TeamErr
         && manifest.skills.is_empty()
         && manifest.agents.is_empty()
         && manifest.instructions.is_empty()
+        && manifest.mods.is_empty()
+        && manifest.layouts.is_empty()
     {
         return Err(TeamError::NothingShared);
     }

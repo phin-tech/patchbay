@@ -81,3 +81,12 @@ _Avoid_: rule, prompt, memory
 **Definitions lock**: `~/.config/patchbay/definitions-lock.json`, Patchbay's own record of each agent definition and
 instruction: its source, commit, hash and what it wrote where. Unlike skills there's no CLI to share it with. What no
 lock records is the person's own.
+
+**Mod**: a Herdr panel or terminal link handler in `~/.config/herdr-app/mods/<name>/` (`main.js`, `link.js`, `mod.json`,
+and its assets).
+
+**Layout**: a Herdr window layout in `~/.config/herdr-app/layouts/<name>.json`, which may bundle mods it needs.
+
+**Herdr lock**: `~/.config/patchbay/herdr-lock.json`, Patchbay's record of each managed Herdr mod and layout: its
+source, commit, hash, and any bundled mods. Shipped items (in Herdr's `installed.json`) and anything no lock records
+are left alone.

@@ -145,6 +145,54 @@ fn user_home() -> PathBuf {
     std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
 }
 
+pub fn set_herdr_home(folder: Option<PathBuf>, cx: &mut App) {
+    change(cx, |settings| {
+        settings.herdr_home = folder.map(|path| shown_path(&path, &user_home()));
+    });
+}
+
+pub fn set_herdr_app_bin(binary: Option<PathBuf>, cx: &mut App) {
+    change(cx, |settings| {
+        settings.herdr_app_bin = binary.map(|path| shown_path(&path, &user_home()));
+    });
+}
+
+fn choose_herdr_home(cx: &mut App) {
+    let chosen = cx.prompt_for_paths(PathPromptOptions {
+        files: false,
+        directories: true,
+        multiple: false,
+        prompt: Some(t!("Choose").into_owned().into()),
+    });
+    cx.spawn(async move |cx| {
+        let Ok(Ok(Some(paths))) = chosen.await else {
+            return;
+        };
+        if let Some(folder) = paths.into_iter().next() {
+            cx.update(|cx| set_herdr_home(Some(folder), cx));
+        }
+    })
+    .detach();
+}
+
+fn choose_herdr_app_bin(cx: &mut App) {
+    let chosen = cx.prompt_for_paths(PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: false,
+        prompt: Some(t!("Choose").into_owned().into()),
+    });
+    cx.spawn(async move |cx| {
+        let Ok(Ok(Some(paths))) = chosen.await else {
+            return;
+        };
+        if let Some(file) = paths.into_iter().next() {
+            cx.update(|cx| set_herdr_app_bin(Some(file), cx));
+        }
+    })
+    .detach();
+}
+
 /// Asks for a folder to link `client`'s skills into.
 fn choose_skills_folder(client: Client, cx: &mut App) {
     let chosen = cx.prompt_for_paths(PathPromptOptions {
@@ -252,6 +300,9 @@ fn sections() -> Vec<Section> {
         Section::new(t!("Skills").into_owned(), |_, cx| skills(cx))
             .icon(IconName::BookOpen)
             .keywords(["folders", "agents"]),
+        Section::new(t!("Herdr").into_owned(), |_, cx| herdr_section(cx))
+            .icon(IconName::LayoutDashboard)
+            .keywords(["mods", "layouts", "herdr-app", "check"]),
         Section::new(t!("Subscriptions").into_owned(), subscriptions)
             .icon(IconName::Globe)
             .keywords([
@@ -826,6 +877,98 @@ fn skills(cx: &mut App) -> Div {
             ),
         )
         .children(rows)
+}
+
+fn herdr_section(cx: &mut App) -> Div {
+    let muted = cx.theme().muted_foreground;
+    let settings = current(cx);
+    let folders = crate::view::herdr_folders(cx);
+    let home = user_home();
+    let home_chosen = settings.herdr_home.is_some();
+    let home_shown = shown_path(&folders.herdr_home, &home);
+    let bin_chosen = settings.herdr_app_bin.is_some();
+    let bin_shown = folders
+        .binary()
+        .map(|p| shown_path(&p, &home))
+        .unwrap_or_else(|| t!("Not found").into_owned());
+
+    v_flex()
+        .p_4()
+        .gap_3()
+        .child(
+            div().text_sm().text_color(muted).child(
+                t!("Patchbay manages Herdr mods and layouts in ~/.config/herdr-app and runs herdr-app check on demand. Choose another folder or binary if yours live elsewhere.")
+                    .into_owned(),
+            ),
+        )
+        .child(
+            h_flex()
+                .gap_3()
+                .items_center()
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .child(div().text_sm().child(t!("Herdr Home").into_owned()))
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(muted)
+                                .truncate()
+                                .child(if home_chosen {
+                                    home_shown
+                                } else {
+                                    t!("%{folder}, as usual", folder = home_shown).into_owned()
+                                }),
+                        ),
+                )
+                .when(home_chosen, |row| {
+                    row.child(
+                        Button::new("herdr-home-usual")
+                            .ghost()
+                            .label(t!("Use Usual").into_owned())
+                            .on_click(|_, _, cx| set_herdr_home(None, cx)),
+                    )
+                })
+                .child(
+                    Button::new("herdr-home-choose")
+                        .outline()
+                        .label(t!("Choose…").into_owned())
+                        .on_click(|_, _, cx| choose_herdr_home(cx)),
+                ),
+        )
+        .child(
+            h_flex()
+                .gap_3()
+                .items_center()
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .child(div().text_sm().child(t!("herdr-app Binary").into_owned()))
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(muted)
+                                .truncate()
+                                .child(bin_shown),
+                        ),
+                )
+                .when(bin_chosen, |row| {
+                    row.child(
+                        Button::new("herdr-bin-usual")
+                            .ghost()
+                            .label(t!("Use Usual").into_owned())
+                            .on_click(|_, _, cx| set_herdr_app_bin(None, cx)),
+                    )
+                })
+                .child(
+                    Button::new("herdr-bin-choose")
+                        .outline()
+                        .label(t!("Choose…").into_owned())
+                        .on_click(|_, _, cx| choose_herdr_app_bin(cx)),
+                ),
+        )
 }
 
 fn updates(cx: &mut App) -> Div {

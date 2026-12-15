@@ -38,6 +38,12 @@ pub struct Manifest {
     /// Git repositories with instructions in `rules/<name>.md`, and the ones to install.
     #[serde(default, skip_serializing_if = "SkillsSpec::is_empty")]
     pub instructions: SkillsSpec,
+    /// Git repositories with Herdr mods in `mods/<name>/`, and the ones to install.
+    #[serde(default, skip_serializing_if = "SkillsSpec::is_empty")]
+    pub mods: SkillsSpec,
+    /// Git repositories with Herdr layouts in `layouts/<name>.json`, and the ones to install.
+    #[serde(default, skip_serializing_if = "SkillsSpec::is_empty")]
+    pub layouts: SkillsSpec,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -92,6 +92,11 @@ impl Home {
         self.config.join("audit-approvals.json")
     }
 
+    /// Patchbay's record of managed Herdr mods and layouts (`~/.config/patchbay/herdr-lock.json`).
+    pub fn herdr_lock(&self) -> PathBuf {
+        self.config.join("herdr-lock.json")
+    }
+
     /// Folder of shared service catalog JSON files (`~/.config/patchbay/catalogs/*.json`).
     pub fn catalogs(&self) -> PathBuf {
         self.config.join("catalogs")

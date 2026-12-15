@@ -8,6 +8,7 @@ pub mod database;
 pub mod definitions;
 mod files;
 pub mod form;
+pub mod herdr;
 mod home;
 pub mod import;
 mod links;

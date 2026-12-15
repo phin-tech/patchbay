@@ -352,6 +352,7 @@ impl MainView {
         self.teams.busy = true;
         let folders = skill_folders(cx);
         let definition_folders = definition_folders(cx);
+        let herdr_folders = herdr_folders(cx);
         let accepting = cx.background_spawn(async move {
             if let Some(key) = key.filter(|_| pending.origin == Origin::LiteLlm) {
                 secrets
@@ -362,6 +363,7 @@ impl MainView {
             let skills = subscription::install_skills(&folders, &pending, &Stamp::now());
             let definitions =
                 subscription::install_definitions(&definition_folders, &pending, &Stamp::now());
+            let _herdr = subscription::install_herdr(&herdr_folders, &pending, &Stamp::now());
             Ok::<_, TeamError>((pending, accepted, skills, definitions))
         });
         self.teams._work = Some(cx.spawn_in(window, async move |this, cx| {
@@ -370,6 +372,7 @@ impl MainView {
                 this.teams.busy = false;
                 match done {
                     Ok((pending, accepted, skills, definitions)) => {
+                        this.sync_herdr(cx);
                         this.accepted(&pending, &accepted, &skills, &definitions, window, cx);
                     }
                     Err(error) => Toast::error(t!(
@@ -826,6 +829,10 @@ fn part_name(part: Part) -> String {
         Part::Agent => t!("Agent"),
         Part::InstructionSource => t!("Instructions from"),
         Part::Instruction => t!("Instruction"),
+        Part::ModSource => t!("Herdr mods from"),
+        Part::Mod => t!("Herdr mod"),
+        Part::LayoutSource => t!("Herdr layouts from"),
+        Part::Layout => t!("Herdr layout"),
     }
     .into_owned()
 }

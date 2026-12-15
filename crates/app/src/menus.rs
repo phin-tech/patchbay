@@ -77,6 +77,7 @@ pub fn menus() -> Vec<Menu> {
                 run(t!("Skills"), "view.skills"),
                 run(t!("Agents"), "view.agents"),
                 run(t!("Instructions"), "view.instructions"),
+                run(t!("Herdr"), "view.herdr"),
                 run(t!("Filter"), "view.filter"),
                 MenuItem::separator(),
                 run(t!("Servers on the Patch Bay"), "view.patch-bay-servers"),
@@ -171,6 +172,20 @@ pub fn menus() -> Vec<Menu> {
                 run(t!("Update All Instructions"), "instructions.update"),
                 MenuItem::separator(),
                 run(t!("Remove Instruction"), "instructions.remove"),
+            ],
+        ),
+        menu(
+            t!("Herdr"),
+            vec![
+                run(t!("Add Herdr Mods or Layouts…"), "herdr.add"),
+                run(t!("Check for Herdr Updates"), "herdr.check"),
+                run(t!("Update Herdr Item"), "herdr.update-chosen"),
+                run(t!("Update All Herdr Items"), "herdr.update"),
+                MenuItem::separator(),
+                run(t!("Run herdr-app check"), "herdr.verify"),
+                run(t!("Run herdr-app check on All Mods"), "herdr.verify-all"),
+                MenuItem::separator(),
+                run(t!("Remove Herdr Item"), "herdr.remove"),
             ],
         ),
         // GPUI finds the Window menu by this name to make it the system's, so it stays as it is.

@@ -18,6 +18,8 @@ pub struct Running {
     pub skill_folders: patchbay_core::skills::Folders,
     /// Where agent definitions and instructions are written, moved the same way (`view::definition_folders`).
     pub definition_folders: patchbay_core::definitions::Folders,
+    /// Where Herdr keeps its mods/layouts and Patchbay keeps `herdr-lock.json` (`view::herdr_folders`).
+    pub herdr_folders: patchbay_core::herdr::Folders,
     /// Whether work is started on the gateway's own threads: not in tests, which GPUI runs on one thread and holds
     /// to doing everything there.
     pub background: bool,
@@ -81,6 +83,7 @@ pub fn init(cx: &mut App) {
         init_with(home, Secrets::Memory, cx);
         seed_skills(&stand_in);
         seed_definitions(&stand_in);
+        seed_herdr(&stand_in);
         seed_servers(&stand_in);
         // A server of Codex's own, so a frame of Codex shows what Take Over offers.
         let _ = std::fs::write(
@@ -242,6 +245,58 @@ pub(crate) fn seed_skills(home: &std::path::Path) {
     );
     let lock = r#"{"version":3,"skills":{"code-review":{"source":"phin-tech/skills","sourceType":"github","sourceUrl":"https://github.com/phin-tech/skills.git","skillPath":"skills/code-review/SKILL.md","skillFolderHash":"","installedAt":"2026-11-19T10:00:00.000Z","updatedAt":"2026-11-19T10:00:00.000Z"}},"dismissed":{}}"#;
     let _ = std::fs::write(home.join(".agents/.skill-lock.json"), lock);
+}
+
+/// Puts sample Herdr mods and a layout in a capture's stand-in home, so a frame of Herdr shows managed,
+/// shipped, and audited items cleanly.
+pub(crate) fn seed_herdr(home: &std::path::Path) {
+    let folders = patchbay_core::herdr::Folders::new(home);
+    let write = |path: std::path::PathBuf, text: &str| {
+        if let Some(folder) = path.parent() {
+            let _ = std::fs::create_dir_all(folder);
+        }
+        let _ = std::fs::write(path, text);
+    };
+    write(
+        folders.installed_json(),
+        r#"{"files":{"main.js":"shipped"},"layout:main":{"json":"shipped"}}"#,
+    );
+    write(
+        folders.mods_dir().join("files/main.js"),
+        "export default class Files {}\n",
+    );
+    write(
+        folders.mods_dir().join("pr-sidebar/main.js"),
+        "import { checking, exec, fetch } from \"herdr\";\nexport default class PrSidebar {\n  init() {\n    if (checking()) return;\n    exec(\"gh\", [\"pr\", \"list\"]);\n    fetch(\"https://api.github.com\");\n  }\n}\n",
+    );
+    write(
+        folders.mods_dir().join("pr-sidebar/mod.json"),
+        r#"{"place":"right","size":320,"focusable":true}"#,
+    );
+    write(
+        folders.layouts_dir().join("desk.json"),
+        r#"{"type":"row","children":[{"type":"block","content":{"mod":"pr-sidebar"}}]}"#,
+    );
+    let mut lock = patchbay_core::herdr::HerdrLock::default();
+    if let Ok(hash) = patchbay_core::herdr::mod_folder_hash(&folders.mods_dir().join("pr-sidebar"))
+    {
+        lock.mods.insert(
+            "pr-sidebar".to_string(),
+            patchbay_core::herdr::LockEntry {
+                source: "phin-tech/herdr-pr-sidebar".to_string(),
+                source_type: "github".to_string(),
+                source_url: "https://github.com/phin-tech/herdr-pr-sidebar.git".to_string(),
+                reference: None,
+                subpath: Some("mods/pr-sidebar".to_string()),
+                commit: Some("a1b2c3d4e5f6".to_string()),
+                hash,
+                installed_at: "2026-12-15T00:00:00Z".to_string(),
+                updated_at: "2026-12-15T00:00:00Z".to_string(),
+                bundled_mods: Vec::new(),
+            },
+        );
+    }
+    let _ = lock.write(&folders.lock);
 }
 
 /// Puts agents and instructions in a capture's stand-in home, so a frame of Agents or Instructions shows what a row
@@ -420,10 +475,17 @@ pub fn init_with(home: Home, secrets: Secrets, cx: &mut App) {
     } else {
         patchbay_core::definitions::Folders::new(&client_home)
     };
+    let herdr_folders = if real {
+        let settings = patchbay_core::Settings::load(&gateway.home().settings());
+        patchbay_core::herdr::Folders::from_env(gateway.home(), &settings)
+    } else {
+        patchbay_core::herdr::Folders::new(&client_home)
+    };
     cx.set_global(Running {
         gateway,
         skill_folders,
         definition_folders,
+        herdr_folders,
         client_home,
         background: real || cfg!(feature = "screenshot"),
         runtime,

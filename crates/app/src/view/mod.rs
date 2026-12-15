@@ -39,6 +39,7 @@ mod definitions;
 use clients::Given;
 mod editor;
 mod form;
+mod herdr;
 mod import;
 mod query;
 mod rack;
@@ -51,6 +52,7 @@ mod tour;
 pub(crate) use definitions::definition_folders;
 pub use editor::Editing;
 use editor::Editor;
+pub(crate) use herdr::herdr_folders;
 pub(crate) use skills::skill_folders;
 pub use tour::run_in_front;
 use typecase::tour::TourTargetExt as _;
@@ -71,6 +73,7 @@ pub enum Place {
     Skills,
     Agents,
     Instructions,
+    Herdr,
 }
 
 /// An AI client as the window shows it.
@@ -158,6 +161,8 @@ pub struct MainView {
     /// The agent definitions and the instructions on this Mac, the ones chosen, and any being added.
     pub agents: definitions::DefinitionsState,
     pub instructions: definitions::DefinitionsState,
+    /// Herdr mods and layouts on this Mac, the one chosen, cached static audits, and check outcomes.
+    pub herdr: herdr::HerdrState,
     /// Teams being subscribed to, and the changes teams have waiting to be looked at.
     pub teams: teams::TeamsState,
     /// The manifests' profiles, `default` first.
@@ -227,6 +232,7 @@ impl MainView {
             skills: filter(t!("Filter").into_owned(), window, cx),
             agents: filter(t!("Filter").into_owned(), window, cx),
             instructions: filter(t!("Filter").into_owned(), window, cx),
+            herdr: filter(t!("Filter").into_owned(), window, cx),
         };
         // The list follows what's typed; Return gives the keyboard back to the window and its keys.
         let follow = |field: &Entity<InputState>, window: &mut Window, cx: &mut Context<Self>| {
@@ -246,6 +252,7 @@ impl MainView {
             follow(&filters.skills, window, cx),
             follow(&filters.agents, window, cx),
             follow(&filters.instructions, window, cx),
+            follow(&filters.herdr, window, cx),
         ];
         let mut view = Self {
             focus,
@@ -265,6 +272,7 @@ impl MainView {
             skills: skills::SkillsState::default(),
             agents: definitions::DefinitionsState::default(),
             instructions: definitions::DefinitionsState::default(),
+            herdr: herdr::HerdrState::default(),
             teams: teams::TeamsState::default(),
             profiles: Vec::new(),
             profile_servers: BTreeMap::new(),
@@ -287,6 +295,7 @@ impl MainView {
                 window,
                 |this, window, cx| {
                     this.sync_skills(cx);
+                    this.sync_herdr(cx);
                     this.follow_team_checks(window, cx);
                 },
             ),
@@ -345,6 +354,7 @@ impl MainView {
         self.sync_secret_fields(window, cx);
         self.sync_skills(cx);
         self.sync_all_definitions(cx);
+        self.sync_herdr(cx);
         cx.notify();
     }
 
@@ -386,6 +396,7 @@ impl MainView {
             "view.skills" => self.show(Place::Skills, cx),
             "view.agents" => self.show(Place::Agents, cx),
             "view.instructions" => self.show(Place::Instructions, cx),
+            "view.herdr" => self.show(Place::Herdr, cx),
             "view.filter" => self.focus_filter(window, cx),
             "skills.take-over" => self.take_over_skills(skills::Which::Chosen, window, cx),
             "skills.take-over-all" => self.take_over_skills(skills::Which::Every, window, cx),
@@ -424,6 +435,13 @@ impl MainView {
                 self.update_chosen_definition(Kind::Instruction, window, cx)
             }
             "instructions.remove" => self.remove_chosen_definition(Kind::Instruction, window, cx),
+            "herdr.add" => self.start_adding_herdr(window, cx),
+            "herdr.check" => self.check_herdr_updates(window, cx),
+            "herdr.update" => self.update_herdr(None, Vec::new(), window, cx),
+            "herdr.update-chosen" => self.update_chosen_herdr(window, cx),
+            "herdr.verify" => self.verify_chosen_herdr_mod(window, cx),
+            "herdr.verify-all" => self.verify_all_herdr_mods(window, cx),
+            "herdr.remove" => self.remove_chosen_herdr(window, cx),
             "app.palette" => self.open_palette(window, cx),
             "app.keys" => self.open_keys(window, cx),
             "app.tour" => self.begin_tour(window, cx),
@@ -634,6 +652,12 @@ impl MainView {
                             t!("Instructions").into_owned(),
                             self.instructions.list.len(),
                             cx,
+                        ))
+                        .child(place(
+                            Place::Herdr,
+                            t!("Herdr").into_owned(),
+                            self.herdr_visible_count(),
+                            cx,
                         )),
                 ),
             )
@@ -713,7 +737,7 @@ impl MainView {
             })
         };
         match self.shown(cx) {
-            Place::PatchBay | Place::Agents | Place::Instructions => {}
+            Place::PatchBay | Place::Agents | Place::Instructions | Place::Herdr => {}
             Place::Servers => {
                 let query = Query::servers(&self.filter_text(Place::Servers, cx));
                 let names: Vec<String> = self
@@ -832,6 +856,7 @@ struct Filters {
     skills: Entity<InputState>,
     agents: Entity<InputState>,
     instructions: Entity<InputState>,
+    herdr: Entity<InputState>,
 }
 
 impl MainView {
@@ -844,6 +869,7 @@ impl MainView {
             Place::Skills => Some(&self.filters.skills),
             Place::Agents => Some(&self.filters.agents),
             Place::Instructions => Some(&self.filters.instructions),
+            Place::Herdr => Some(&self.filters.herdr),
         }
     }
 
@@ -905,7 +931,8 @@ impl Render for MainView {
             | Place::Clients
             | Place::Skills
             | Place::Agents
-            | Place::Instructions => {
+            | Place::Instructions
+            | Place::Herdr => {
                 let (list, detail) = match shown {
                     Place::Clients => (self.client_list(cx), self.client_detail(cx)),
                     Place::Skills => (self.skill_list(cx), self.skill_detail(cx)),
@@ -917,6 +944,7 @@ impl Render for MainView {
                         self.definition_list(Kind::Instruction, cx),
                         self.definition_detail(Kind::Instruction, cx),
                     ),
+                    Place::Herdr => (self.herdr_list(cx), self.herdr_detail(cx)),
                     _ => (self.server_list(cx), self.server_detail(cx)),
                 };
                 columns

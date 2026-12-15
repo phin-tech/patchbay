@@ -176,6 +176,22 @@ fn parse_remote(input: &str, fragment_ref: Option<String>) -> Result<Source, Sou
         subpath,
         skill: None,
     };
+    // A Herdr directory URL: `herdr.dev/mods/<owner>/<repo>` or `herdr.dev/layouts/<owner>/<repo>`.
+    if let Some(path) = input
+        .strip_prefix("https://herdr.dev/")
+        .or_else(|| input.strip_prefix("http://herdr.dev/"))
+        .or_else(|| input.strip_prefix("herdr.dev/"))
+    {
+        let parts: Vec<&str> = path.trim_end_matches('/').split('/').collect();
+        if let ["mods" | "layouts", owner, repo, rest @ ..] = parts.as_slice()
+            && !owner.is_empty()
+            && !repo.is_empty()
+        {
+            let repo = repo.trim_end_matches(".git");
+            let url = format!("https://github.com/{owner}/{repo}.git");
+            return Ok(github(url, fragment_ref, subpath(&rest.join("/"))?));
+        }
+    }
     // A GitHub URL: the repository, or a folder in it at a ref.
     if let Some(path) = input
         .strip_prefix("https://github.com/")

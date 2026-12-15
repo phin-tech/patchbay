@@ -54,6 +54,12 @@ pub struct Settings {
     /// may start `~/`. Skills are linked there, by the app and `patchbay skills` alike.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub skills_folders: BTreeMap<String, String>,
+    /// A Herdr app home chosen in place of `~/.config/herdr-app`: a path, which may start `~/`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub herdr_home: Option<String>,
+    /// A `herdr-app` binary chosen in place of searching `PATH`, `~/.local/bin/herdr-app`, and `/Applications/Herdr.app`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub herdr_app_bin: Option<String>,
 }
 
 impl Default for Settings {
@@ -71,6 +77,8 @@ impl Default for Settings {
             patch_bay_skills: true,
             check_teams: true,
             skills_folders: BTreeMap::new(),
+            herdr_home: None,
+            herdr_app_bin: None,
         }
     }
 }
@@ -113,6 +121,8 @@ impl Settings {
         let ours = toml::Table::try_from(self).map_err(io::Error::other)?;
         // A setting left out while it's empty would otherwise keep what the file had, and come back at the next launch.
         table.remove("skills_folders");
+        table.remove("herdr_home");
+        table.remove("herdr_app_bin");
         table.extend(ours);
         let text = toml::to_string(&table).map_err(io::Error::other)?;
         write_atomically(path, text.as_bytes())
@@ -148,6 +158,8 @@ mod tests {
             patch_bay_skills: true,
             check_teams: false,
             skills_folders: [("cursor".to_string(), "~/dotfiles/skills".to_string())].into(),
+            herdr_home: Some("~/dotfiles/herdr".to_string()),
+            herdr_app_bin: Some("/usr/local/bin/herdr-app".to_string()),
         };
         settings.save(&path).unwrap();
         assert_eq!(Settings::load(&path), settings);
@@ -181,6 +193,8 @@ mod tests {
             patch_bay_skills: true,
             check_teams: true,
             skills_folders: BTreeMap::new(),
+            herdr_home: None,
+            herdr_app_bin: None,
         };
         let text = toml::to_string(&settings).unwrap();
         insta::assert_snapshot!(text, @r#"

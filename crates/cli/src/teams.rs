@@ -546,6 +546,30 @@ fn take(
     for (name, why) in done.failed {
         writeln!(out, "Couldn't install {name}: {why}")?;
     }
+    let settings = patchbay_core::Settings::load(&home.settings());
+    let herdr_folders = patchbay_core::herdr::Folders::from_env(home, &settings);
+    let herdr_done = subscription::install_herdr(&herdr_folders, pending, &Stamp::now());
+    for (kind, name) in herdr_done.installed {
+        writeln!(out, "Installed the Herdr {} {name}.", kind.as_str())?;
+    }
+    for (kind, name) in herdr_done.already {
+        writeln!(
+            out,
+            "The Herdr {} {name} is installed already; `patchbay {}s check` finds its updates.",
+            kind.as_str(),
+            kind.as_str()
+        )?;
+    }
+    for (kind, name) in herdr_done.own {
+        writeln!(
+            out,
+            "{name} is a Herdr {} of your own (or shipped), so it's left as it is.",
+            kind.as_str()
+        )?;
+    }
+    for (name, why) in herdr_done.failed {
+        writeln!(out, "Couldn't install {name}: {why}")?;
+    }
     // A LiteLLM's one secret is its key, kept already.
     let wanted = patchbay_core::manifest::Manifest::from_toml(&pending.text)
         .map(|manifest| manifest.secrets.into_keys().collect::<Vec<_>>())

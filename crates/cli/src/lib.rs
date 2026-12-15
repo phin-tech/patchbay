@@ -16,6 +16,7 @@ use patchbay_gateway::{Gateway, GatewayFile, View, client_entries, gateway_token
 
 mod catalog;
 mod definitions;
+mod herdr;
 mod skills;
 mod teams;
 
@@ -87,6 +88,8 @@ pub enum Command {
     Skills(skills::Skills),
     /// `agents` and `instructions`: `add`, `list`, `remove`, `check`, `update` and `audit`, kept from git.
     Definitions(definitions::Definitions),
+    /// `mods` and `layouts`: Herdr mods and layouts, with static audit and `herdr-app check`.
+    Herdr(herdr::Herdr),
     /// `teams`, `teams add`, `check` and `update`: a team's servers and skills from its git repository.
     Teams(teams::Teams),
     /// Any of the read commands, formatted as JSON (`--json`).
@@ -114,6 +117,7 @@ const USAGE: &str = "usage: patchbay <command>
 {CATALOG}
 {SKILLS}
 {DEFINITIONS}
+{HERDR}
 {TEAMS}
   serve                     run the gateway without the app
   bridge [route]            the gateway over stdio, for a client to run: default, server/<name>,
@@ -129,6 +133,7 @@ fn usage() -> String {
         .replace("{CATALOG}", catalog::USAGE)
         .replace("{SKILLS}", skills::USAGE)
         .replace("{DEFINITIONS}", definitions::USAGE)
+        .replace("{HERDR}", herdr::USAGE)
         .replace("{TEAMS}", teams::USAGE)
 }
 
@@ -185,6 +190,12 @@ pub fn parse<S: AsRef<str>>(args: &[S]) -> Option<Command> {
         "instructions" | "instruction" => {
             definitions::parse(patchbay_core::definitions::Kind::Instruction, &args[1..])
                 .map(Command::Definitions)
+        }
+        "mods" | "mod" => {
+            herdr::parse(patchbay_core::herdr::ArtifactKind::Mod, &args[1..]).map(Command::Herdr)
+        }
+        "layouts" | "layout" => {
+            herdr::parse(patchbay_core::herdr::ArtifactKind::Layout, &args[1..]).map(Command::Herdr)
         }
         "teams" | "team" => teams::parse(&args[1..]).map(Command::Teams),
         _ => return None,
@@ -393,6 +404,20 @@ impl Command {
                 if let Err(error) = command.run_formatted(&folders, &cwd, json, out) {
                     writeln!(out, "patchbay: {error:#}")?;
                     return Ok(1);
+                }
+            }
+            Command::Herdr(command) => {
+                let home = Home::from_env();
+                let settings = patchbay_core::Settings::load(&home.settings());
+                let folders = patchbay_core::herdr::Folders::from_env(&home, &settings);
+                let cwd = std::env::current_dir()?;
+                match command.run_formatted(&folders, &home.audit_approvals(), &cwd, json, out) {
+                    Ok(code) if code != 0 => return Ok(code),
+                    Ok(_) => {}
+                    Err(error) => {
+                        writeln!(out, "patchbay: {error:#}")?;
+                        return Ok(1);
+                    }
                 }
             }
             command => {
@@ -917,6 +942,7 @@ impl Command {
             | Command::Catalog(_)
             | Command::Skills(_)
             | Command::Definitions(_)
+            | Command::Herdr(_)
             | Command::AuditApprovals
             | Command::AuditApprove { .. }
             | Command::AuditRevoke { .. }

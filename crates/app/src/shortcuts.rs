@@ -36,6 +36,7 @@ pub const SHORTCUTS: &[(&str, &str, Option<&str>)] = &[
     ("primary-4", "view.skills", None),
     ("primary-5", "view.agents", None),
     ("primary-6", "view.instructions", None),
+    ("primary-7", "view.herdr", None),
     ("primary-f", "view.filter", None),
     ("primary-w", "file.close", None),
     ("primary-m", "window.minimize", None),
