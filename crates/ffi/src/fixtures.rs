@@ -53,7 +53,9 @@ pub fn seed_driven(home: &Home, client_home: &Path, seed_team: bool) {
         let _ = std::fs::create_dir_all(client_home.join(folder));
     }
     if !home.manifest().exists() {
-        let manifest = format!("{STARTER}\n[profiles.issues]\nservers = [\"linear\"]\n");
+        let manifest = format!(
+            "{STARTER}\n[servers.fetch]\ncommand = \"uvx\"\nargs = [\"mcp-server-fetch\"]\ntools = {{ deny = [\"clear_cache\"] }}\n\n[profiles.issues]\nservers = [\"linear\"]\n"
+        );
         let _ = std::fs::write(home.manifest(), manifest);
     }
     if seed_team && !home.subscriptions().exists() {

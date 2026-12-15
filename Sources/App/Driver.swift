@@ -251,10 +251,13 @@ struct Driver: NSViewRepresentable {
 @MainActor
 enum DriverSliceHooks {
     typealias Handler = @MainActor (String, String, Driver.Probe, NSWindow) async -> Bool?
-    static var handlers: [Handler] = []
+    static var handlers: [Handler] = [
+        DriverServers.handle,
+    ]
 
     static func canHandle(_ word: String) -> Bool {
         word.hasPrefix("server-") || word.hasPrefix("expect-server")
+            || word.hasPrefix("expect-tool") || word.hasPrefix("expect-pending")
             || word.hasPrefix("team-") || word.hasPrefix("expect-team")
             || word.hasPrefix("client-") || word.hasPrefix("expect-client")
             || word.hasPrefix("lib-") || word.hasPrefix("expect-lib")

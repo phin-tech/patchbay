@@ -25,14 +25,25 @@ mod hotkey;
 mod links;
 mod logs;
 pub mod query;
+pub mod servers;
 mod settings_ffi;
+pub mod teams;
 
 pub use cli_install::{CliInstallState, CliInstallStatus, cli_install_state, install_cli_link};
 pub use hotkey::{Hotkey, hotkey_from, read_hotkey};
 pub use links::{PatchbayLink, link_scheme, read_patchbay_link};
 pub use logs::{LogLevel, LogSink, install_crash_reports, set_log_sink, unseen_crash_report};
 pub use query::{FilterSuggestion, server_filter_suggestions};
+pub use servers::{
+    CatalogCategoryView, CatalogParamInput, CatalogParamView, CatalogServerView, CatalogSkillView,
+    ClientImportCandidateView, ClientImportSelection, ClientImportVersionView,
+    GatheredClientImportsView, PastedPreviewSecret, PastedPreviewServer, SecretFieldView,
+    ServerEditFormView, ServerKeyValueRow, ServerRowView, ServerVisualState, ToolRowView,
+};
 pub use settings_ffi::{AppearanceMode, ClientSkillFolderRow, SettingsView, available_text_scales};
+pub use teams::{
+    ManifestDiffKind, ManifestDiffLine, PendingTeamChangeView, PendingTeamView, TeamSubscriptionRow,
+};
 
 uniffi::setup_scaffolding!();
 
@@ -58,6 +69,8 @@ pub enum FfiError {
     Skills(#[from] patchbay_core::skills::SkillsError),
     #[error(transparent)]
     Definitions(#[from] patchbay_core::definitions::DefinitionsError),
+    #[error(transparent)]
+    Catalog(#[from] patchbay_core::catalog::CatalogError),
     #[error("{0}")]
     Other(String),
 }
@@ -117,6 +130,7 @@ pub struct Core {
     token: Option<String>,
     listening: Result<SocketAddr, String>,
     pending_teams: Mutex<Vec<patchbay_core::subscription::Pending>>,
+    previewed_teams: Mutex<teams::PreviewCache>,
     real: bool,
     tick_rx: Mutex<tokio::sync::watch::Receiver<u64>>,
     extra_tick: AtomicUsize,
@@ -159,7 +173,17 @@ impl Core {
         fixtures::seed_driven(&home, &client_home, seed_team);
         let database = Database::open(&home.root().join("data.sqlite"))?;
         let secrets: Arc<dyn Secrets> = Arc::new(MemorySecrets::default());
-        let core = Self::start(home, client_home, secrets, database, false, true);
+        let core = Self::start(home, client_home, secrets, database, false, false);
+        core.gateway.seed_stand_in_tools(
+            "fetch",
+            &[
+                ("fetch", "Fetch a URL", true),
+                ("fetch_markdown", "Fetch URL as Markdown", true),
+                ("save_snapshot", "Write fetched page to disk", false),
+                ("clear_cache", "Clear local fetch cache", false),
+            ],
+        );
+        core.runtime.block_on(core.gateway.start_all());
         if seed_team {
             core.check_teams_blocking();
         }
@@ -381,6 +405,7 @@ impl Core {
             token,
             listening,
             pending_teams: Mutex::new(Vec::new()),
+            previewed_teams: Mutex::default(),
             real,
             tick_rx: Mutex::new(tick_rx),
             extra_tick: AtomicUsize::new(0),

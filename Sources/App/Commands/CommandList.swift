@@ -326,7 +326,9 @@ enum AppCommands {
 /// Extension hooks populated by Slice 1 and Slice 2 command modules.
 @MainActor
 enum ServerCommands {
-    static var contextual: [AppCommand] = []
+    static var contextual: [AppCommand] {
+        ServersCommandSet.commands
+    }
 }
 
 @MainActor

@@ -78,6 +78,7 @@ final class AppModel {
     var tourStepIndex: Int?
 
     let palette = PaletteModel()
+    let servers = ServersModel()
     let engine: Engine
 
     /// Hooks set by feature slices so top-level commands and navigation stay decoupled.
@@ -110,6 +111,7 @@ final class AppModel {
             place = .servers
         }
         overview = await engine.overview()
+        await servers.reload(using: self)
         await onReloadSlices?()
         loaded = true
         CommandMenus.refresh()
@@ -118,6 +120,7 @@ final class AppModel {
     func reloadAll() async {
         overview = await engine.reloadGateway()
         settings = await engine.loadSettings()
+        await servers.reload(using: self)
         await onReloadSlices?()
         CommandMenus.refresh()
     }
@@ -149,64 +152,51 @@ final class AppModel {
     }
 
     var canSelectAdjacent: Bool {
-        hasAdjacentItems?() ?? false
+        switch place {
+        case .servers: !servers.rows.isEmpty
+        default: hasAdjacentItems?() ?? false
+        }
     }
 
     func selectAdjacent(_ delta: Int) {
-        onSelectAdjacent?(delta)
+        switch place {
+        case .servers: servers.selectAdjacent(delta)
+        default: onSelectAdjacent?(delta)
+        }
     }
 
     func openAddServerSheet() {
-        if let hook = onOpenAddServer {
-            hook()
-        } else {
-            place = .servers
-        }
+        place = .servers
+        servers.activeSheet = .addServer()
     }
 
     func openSubscribeTeamSheet() {
-        if let hook = onOpenSubscribeTeam {
-            hook()
-        } else {
-            place = .servers
-        }
+        place = .servers
+        servers.activeSheet = .subscribeTeam
     }
 
     func openSubscribeLiteLlmSheet() {
-        if let hook = onOpenSubscribeLiteLlm {
-            hook()
-        } else {
-            place = .servers
-        }
+        place = .servers
+        servers.activeSheet = .subscribeLiteLlm
     }
 
     func openImportServersSheet() async {
-        if let hook = onOpenImportServers {
-            await hook()
-        } else {
-            place = .servers
-        }
+        await servers.openImportSheet(app: self)
     }
 
     func openExportServersSheet() {
-        if let hook = onOpenExportServers {
-            hook()
-        } else {
-            place = .servers
-        }
+        place = .servers
+        servers.activeSheet = .exportServers
     }
 
     func checkTeamUpdates() async {
-        if let hook = onCheckTeams {
-            await hook()
-        } else {
-            await reloadAll()
-        }
+        await servers.checkTeams(app: self)
     }
 
     func closeAllSheets() {
         showingKeysSheet = false
         palette.close()
+        servers.activeSheet = nil
         onCloseActiveSheets?()
     }
 

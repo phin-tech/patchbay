@@ -36,6 +36,12 @@ struct RootView: View {
         }
         .onChange(of: model.place) { _, _ in
             CommandMenus.refresh()
+            Task { await model.servers.reload(using: model) }
+        }
+        .onChange(of: model.filterText) { _, _ in
+            if model.place == .servers {
+                Task { await model.servers.reload(using: model) }
+            }
         }
     }
 }

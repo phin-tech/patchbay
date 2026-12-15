@@ -19,20 +19,7 @@ struct ServersContainerView: View {
     let model: AppModel
 
     var body: some View {
-        MasterDetailSplit {
-            List {
-                Section("Servers") {
-                    Label("Gateway ready", systemImage: "server.rack")
-                }
-            }
-            .listStyle(.inset)
-        } detail: {
-            ContentUnavailableView(
-                "No Server Selected",
-                systemImage: "server.rack",
-                description: Text("Choose a server from the list or press ⌘N to add one.")
-            )
-        }
+        ServersWorkspaceView(model: model, servers: model.servers)
     }
 }
 
