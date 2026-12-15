@@ -1,0 +1,274 @@
+// Main window layout (`RootView`): one `NavigationSplitView` with `.sidebar` vibrancy, one top-level `.toolbar`
+// observing model slices directly, and edge-to-edge workspace panes separated by 1px system hairlines.
+
+import AppKit
+import SwiftUI
+
+struct RootView: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: $model.columnVisibility) {
+            SidebarColumn(model: model)
+                .navigationSplitViewColumnWidth(min: 176, ideal: 204, max: 260)
+        } detail: {
+            WorkspaceColumn(model: model)
+        }
+        .navigationTitle(model.place.title)
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                CompactPlacePicker(model: model)
+            }
+            ToolbarItem(placement: .status) {
+                GatewayToolbarStatus(model: model)
+            }
+            ToolbarItemGroup(placement: .primaryAction) {
+                PrimaryToolbarActions(model: model)
+            }
+        }
+        .modifier(WorkspaceSearchModifier(model: model))
+        .overlay(alignment: .bottom) {
+            ToastBanner(model: model)
+        }
+        .task {
+            AppLinks.wire(model)
+            await model.initialLoad()
+        }
+        .onChange(of: model.place) { _, _ in
+            CommandMenus.refresh()
+        }
+    }
+}
+
+/// Applies `.searchable` only on list-based Places so `Patch Bay` keeps an uncluttered hardware toolbar.
+private struct WorkspaceSearchModifier: ViewModifier {
+    @Bindable var model: AppModel
+    private let suggestions = serverFilterSuggestions()
+
+    func body(content: Content) -> some View {
+        if model.place == .patchBay {
+            content
+        } else {
+            content
+                .searchable(
+                    text: $model.filterText,
+                    isPresented: $model.filterFocused,
+                    placement: .toolbar,
+                    prompt: model.place.filterPrompt
+                )
+                .searchSuggestions {
+                    if model.place == .servers {
+                        ForEach(suggestions, id: \.token) { suggestion in
+                            HStack {
+                                Text(suggestion.token)
+                                    .font(.system(size: 12, design: .monospaced))
+                                Text("— \(suggestion.description)")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .searchCompletion(suggestion.token)
+                        }
+                    }
+                }
+        }
+    }
+}
+
+/// Shown in compact width when the sidebar is collapsed (`docs/visual-design.md` §5.1).
+private struct CompactPlacePicker: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        if model.columnVisibility == .detailOnly {
+            let showRack = model.settings?.patchBay ?? true
+            Picker("Place", selection: $model.place) {
+                ForEach(Place.allCases.filter { $0 != .patchBay || showRack }) { place in
+                    Label(place.title, systemImage: place.symbol)
+                        .tag(place)
+                }
+            }
+            .labelsHidden()
+            .frame(width: 136)
+        }
+    }
+}
+
+/// Leading/status toolbar indicator: `● 127.0.0.1:7357` with a one-click Copy URL action (`docs/visual-design.md` §5.1).
+struct GatewayToolbarStatus: View {
+    let model: AppModel
+    @State private var copied = false
+
+    var body: some View {
+        if let overview = model.overview {
+            Button {
+                guard !overview.url.isEmpty else { return }
+                copyToPasteboard(overview.url)
+                copied = true
+                Task {
+                    try? await Task.sleep(for: .seconds(1.2))
+                    copied = false
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    if overview.listening {
+                        Circle()
+                            .fill(StatusPalette.running)
+                            .frame(width: 7, height: 7)
+                            .accessibilityHidden(true)
+                    } else {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 10))
+                            .foregroundStyle(StatusPalette.danger)
+                    }
+                    Text(verbatim: overview.listening ? overview.endpoint : "Gateway stopped")
+                        .font(.system(size: 12, design: .monospaced))
+                        .monospacedDigit()
+                        .foregroundStyle(.primary)
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(copied ? StatusPalette.running : .secondary)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+            }
+            .buttonStyle(.plain)
+            .help(overview.listening ? "Copy Gateway URL (\(overview.url))" : (overview.error ?? "Gateway is not listening"))
+            .accessibilityLabel(overview.listening ? "Copy Gateway URL \(overview.endpoint)" : "Gateway stopped")
+        }
+    }
+}
+
+/// Contextual toolbar buttons observing model state directly so selection changes never rebuild `RootView`'s toolbar.
+struct PrimaryToolbarActions: View {
+    let model: AppModel
+
+    var body: some View {
+        CommandButton(id: "servers.reload", model: model, title: "Reload", symbol: "arrow.clockwise")
+        switch model.place {
+        case .patchBay, .servers:
+            CommandButton(id: "servers.add", model: model, title: "Add Server", symbol: "plus")
+            CommandButton(id: "servers.edit", model: model, title: "Edit Manifest", symbol: "doc.text")
+        case .clients:
+            CommandButton(id: "servers.import", model: model, title: "Import Servers", symbol: "square.and.arrow.down")
+        case .skills:
+            if AppCommands.command("skills.add") != nil {
+                CommandButton(id: "skills.add", model: model, title: "Add Skills", symbol: "plus")
+            } else {
+                CommandButton(id: "servers.add", model: model, title: "Add Server", symbol: "plus")
+            }
+        case .agents:
+            if AppCommands.command("agents.add") != nil {
+                CommandButton(id: "agents.add", model: model, title: "Add Agents", symbol: "plus")
+            }
+        case .instructions:
+            if AppCommands.command("instructions.add") != nil {
+                CommandButton(id: "instructions.add", model: model, title: "Add Instructions", symbol: "plus")
+            }
+        }
+    }
+}
+
+/// Translucent `.sidebar` source list grouped into **Gateway** and **Library** with actionable-only badges.
+struct SidebarColumn: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        let showRack = model.settings?.patchBay ?? true
+        List(selection: $model.place) {
+            Section("Gateway") {
+                ForEach([Place.patchBay, .servers, .clients].filter { $0 != .patchBay || showRack }) { place in
+                    SidebarRow(place: place, badge: model.attentionBadge(for: place))
+                }
+            }
+            Section("Library") {
+                ForEach([Place.skills, .agents, .instructions]) { place in
+                    SidebarRow(place: place, badge: model.attentionBadge(for: place))
+                }
+            }
+        }
+        .listStyle(.sidebar)
+    }
+}
+
+private struct SidebarRow: View {
+    let place: Place
+    let badge: Int
+
+    var body: some View {
+        if badge > 0 {
+            Label(place.title, systemImage: place.symbol)
+                .badge(badge)
+                .tag(place)
+        } else {
+            Label(place.title, systemImage: place.symbol)
+                .tag(place)
+        }
+    }
+}
+
+/// Edge-to-edge workspace column: full-bleed for `Patch Bay`, or native `HSplitView` master-detail for list places.
+struct WorkspaceColumn: View {
+    let model: AppModel
+
+    var body: some View {
+        Group {
+            switch model.place {
+            case .patchBay:
+                PatchBayContainerView(model: model)
+            case .servers:
+                ServersContainerView(model: model)
+            case .clients:
+                ClientsContainerView(model: model)
+            case .skills:
+                LibraryContainerView(model: model, kind: .skills)
+            case .agents:
+                LibraryContainerView(model: model, kind: .agents)
+            case .instructions:
+                LibraryContainerView(model: model, kind: .instructions)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: .controlBackgroundColor))
+    }
+}
+
+/// Edge-to-edge two-pane split container with a 1px system hairline divider and zero floating card margins.
+struct MasterDetailSplit<Master: View, Detail: View>: View {
+    @ViewBuilder let master: Master
+    @ViewBuilder let detail: Detail
+
+    var body: some View {
+        HSplitView {
+            master
+                .frame(minWidth: 248, idealWidth: 280, maxWidth: 380, maxHeight: .infinity)
+                .background(Color(nsColor: .controlBackgroundColor))
+            detail
+                .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(nsColor: .controlBackgroundColor))
+        }
+    }
+}
+
+enum LibraryPlaceKind: String {
+    case skills
+    case agents
+    case instructions
+}
+
+private struct ToastBanner: View {
+    let model: AppModel
+
+    var body: some View {
+        if let toast = model.activeToast {
+            Text(toast)
+                .font(.system(size: 12, weight: .medium))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(.regularMaterial, in: .capsule)
+                .overlay(Capsule().stroke(.separator, lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+                .padding(.bottom, 14)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+}

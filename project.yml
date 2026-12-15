@@ -1,0 +1,77 @@
+name: Patchbay
+options:
+  bundleIdPrefix: tech.phin
+  developmentLanguage: en
+  deploymentTarget:
+    macOS: "15.0"
+settings:
+  base:
+    MARKETING_VERSION: "0.3.4"
+    CURRENT_PROJECT_VERSION: "11"
+packages:
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.10.0
+targets:
+  Patchbay:
+    type: application
+    platform: macOS
+    scheme: {}
+    configFiles:
+      Debug: Signing.xcconfig
+      Release: Signing.xcconfig
+    dependencies:
+      - package: Sparkle
+    sources:
+      - Sources/App
+      - path: Generated/patchbay_ffi.swift
+      - path: packaging/AppIcon.icns
+        buildPhase: resources
+      - path: packaging/logo.png
+        buildPhase: resources
+      - path: packaging/menubar.png
+        buildPhase: resources
+    postBuildScripts:
+      - name: Embed and sign patchbay CLI helper
+        basedOnDependencyAnalysis: false
+        script: |
+          SRC="${SRCROOT}/target/release/patchbay-helper"
+          DST="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/patchbay"
+          if [ -f "$SRC" ]; then
+            mkdir -p "$(dirname "$DST")"
+            cp "$SRC" "$DST"
+            chmod 755 "$DST"
+            SIGN_ID="${EXPANDED_CODE_SIGN_IDENTITY:--}"
+            if [ "$SIGN_ID" != "-" ]; then
+              /usr/bin/codesign --force --sign "$SIGN_ID" -o runtime --timestamp "$DST"
+            elif [ "${ENABLE_HARDENED_RUNTIME:-NO}" = "YES" ]; then
+              /usr/bin/codesign --force --sign - -o runtime --timestamp=none "$DST"
+            fi
+          fi
+    info:
+      path: Generated/Info.plist
+      properties:
+        CFBundleIconFile: AppIcon
+        LSApplicationCategoryType: public.app-category.developer-tools
+        SUEnableAutomaticChecks: true
+        SUFeedURL: https://github.com/phin-tech/patchbay/releases/latest/download/appcast.xml
+        SUPublicEDKey: 2mirghhdXOaz0RtSlgkR5MOzQxF+QkubzK9tgq8eO8U=
+        CFBundleURLTypes:
+          - CFBundleURLName: tech.phin.patchbay
+            CFBundleURLSchemes: [patchbay]
+    settings:
+      base:
+        PRODUCT_NAME: Patchbay
+        PRODUCT_BUNDLE_IDENTIFIER: tech.phin.patchbay
+        SWIFT_VERSION: "6.0"
+        SWIFT_STRICT_CONCURRENCY: complete
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_ENTITLEMENTS: packaging/app.entitlements
+        GENERATE_INFOPLIST_FILE: YES
+        LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+        SWIFT_EMIT_LOC_STRINGS: YES
+        ARCHS: arm64
+        OTHER_SWIFT_FLAGS: "-Xcc -fmodule-map-file=$(SRCROOT)/Generated/patchbay_ffiFFI.modulemap"
+        HEADER_SEARCH_PATHS: "$(SRCROOT)/Generated"
+        LIBRARY_SEARCH_PATHS: "$(SRCROOT)/target/release"
+        OTHER_LDFLAGS: "$(SRCROOT)/target/release/libpatchbay_ffi.a -liconv -framework Security -framework CoreFoundation"

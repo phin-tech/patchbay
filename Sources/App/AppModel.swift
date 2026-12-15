@@ -1,0 +1,349 @@
+// Application state (`AppModel`) and background FFI dispatcher (`Engine`).
+// Every call to `Core` runs off the main actor via `@concurrent`, and driven runs never touch the user's real configs
+// or Keychain.
+
+import AppKit
+import Observation
+import SwiftUI
+
+enum PlaceGroup: String {
+    case gateway = "Gateway"
+    case library = "Library"
+}
+
+enum Place: String, CaseIterable, Hashable, Identifiable {
+    case patchBay = "patch-bay"
+    case servers = "servers"
+    case clients = "clients"
+    case skills = "skills"
+    case agents = "agents"
+    case instructions = "instructions"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .patchBay: "Patch Bay"
+        case .servers: "Servers"
+        case .clients: "Clients"
+        case .skills: "Skills"
+        case .agents: "Agents"
+        case .instructions: "Instructions"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .patchBay: "cable.connector.horizontal"
+        case .servers: "server.rack"
+        case .clients: "macwindow.on.rectangle"
+        case .skills: "book.closed"
+        case .agents: "person.crop.rectangle"
+        case .instructions: "list.bullet.rectangle.portrait"
+        }
+    }
+
+    var group: PlaceGroup {
+        switch self {
+        case .patchBay, .servers, .clients: .gateway
+        case .skills, .agents, .instructions: .library
+        }
+    }
+
+    var filterPrompt: String {
+        switch self {
+        case .patchBay: "Filter"
+        case .servers: "Filter (is:waiting, team:…)"
+        case .clients: "Filter clients"
+        case .skills: "Filter skills"
+        case .agents: "Filter agents"
+        case .instructions: "Filter instructions"
+        }
+    }
+}
+
+@MainActor @Observable
+final class AppModel {
+    var place: Place = .patchBay
+    var columnVisibility: NavigationSplitViewVisibility = .all
+    var overview: GatewayOverview?
+    var settings: SettingsView?
+    var filterText = ""
+    var filterFocused = false
+    var showingKeysSheet = false
+    var activeToast: String?
+    var crashReportPath: String?
+    var error: String?
+    var loaded = false
+    var tourStepIndex: Int?
+
+    let palette = PaletteModel()
+    let engine: Engine
+
+    /// Hooks set by feature slices so top-level commands and navigation stay decoupled.
+    @ObservationIgnored var onReloadSlices: (() async -> Void)?
+    @ObservationIgnored var onSelectAdjacent: ((Int) -> Void)?
+    @ObservationIgnored var hasAdjacentItems: (() -> Bool)?
+    @ObservationIgnored var onOpenAddServer: (() -> Void)?
+    @ObservationIgnored var onOpenSubscribeTeam: (() -> Void)?
+    @ObservationIgnored var onOpenSubscribeLiteLlm: (() -> Void)?
+    @ObservationIgnored var onOpenImportServers: (() async -> Void)?
+    @ObservationIgnored var onOpenExportServers: (() -> Void)?
+    @ObservationIgnored var onCheckTeams: (() async -> Void)?
+    @ObservationIgnored var onCloseActiveSheets: (() -> Void)?
+
+    init() {
+        do {
+            engine = try Engine.open()
+        } catch {
+            engine = Engine(core: Core.inMemory())
+            self.error = "\(error)"
+        }
+    }
+
+    func initialLoad() async {
+        let loadedSettings = await engine.loadSettings()
+        settings = loadedSettings
+        UpdateChecker.shared.setBetaChannel(loadedSettings.betaUpdates)
+        applyAppearance(loadedSettings.appearance)
+        if !loadedSettings.patchBay && place == .patchBay {
+            place = .servers
+        }
+        overview = await engine.overview()
+        await onReloadSlices?()
+        loaded = true
+        CommandMenus.refresh()
+    }
+
+    func reloadAll() async {
+        overview = await engine.reloadGateway()
+        settings = await engine.loadSettings()
+        await onReloadSlices?()
+        CommandMenus.refresh()
+    }
+
+    func refreshOverview() async {
+        overview = await engine.overview()
+        CommandMenus.refresh()
+    }
+
+    func attentionBadge(for place: Place) -> Int {
+        guard let overview else { return 0 }
+        return switch place {
+        case .patchBay, .clients: 0
+        case .servers: Int(overview.serversAttention)
+        case .skills: Int(overview.skillsAttention)
+        case .agents: Int(overview.agentsAttention)
+        case .instructions: Int(overview.instructionsAttention)
+        }
+    }
+
+    var totalAttentionCount: Int {
+        guard let overview else { return 0 }
+        return Int(
+            overview.serversAttention
+                + overview.skillsAttention
+                + overview.agentsAttention
+                + overview.instructionsAttention
+        )
+    }
+
+    var canSelectAdjacent: Bool {
+        hasAdjacentItems?() ?? false
+    }
+
+    func selectAdjacent(_ delta: Int) {
+        onSelectAdjacent?(delta)
+    }
+
+    func openAddServerSheet() {
+        if let hook = onOpenAddServer {
+            hook()
+        } else {
+            place = .servers
+        }
+    }
+
+    func openSubscribeTeamSheet() {
+        if let hook = onOpenSubscribeTeam {
+            hook()
+        } else {
+            place = .servers
+        }
+    }
+
+    func openSubscribeLiteLlmSheet() {
+        if let hook = onOpenSubscribeLiteLlm {
+            hook()
+        } else {
+            place = .servers
+        }
+    }
+
+    func openImportServersSheet() async {
+        if let hook = onOpenImportServers {
+            await hook()
+        } else {
+            place = .servers
+        }
+    }
+
+    func openExportServersSheet() {
+        if let hook = onOpenExportServers {
+            hook()
+        } else {
+            place = .servers
+        }
+    }
+
+    func checkTeamUpdates() async {
+        if let hook = onCheckTeams {
+            await hook()
+        } else {
+            await reloadAll()
+        }
+    }
+
+    func closeAllSheets() {
+        showingKeysSheet = false
+        palette.close()
+        onCloseActiveSheets?()
+    }
+
+    func editManifestInDefaultApp() {
+        guard let path = overview?.manifestPath, !path.isEmpty else { return }
+        if Driver.isDriving {
+            AppLog.shared.info("would open manifest \(path)")
+            return
+        }
+        NSWorkspace.shared.open(URL(filePath: path))
+    }
+
+    func installCommandLineTool() async {
+        guard let exe = Bundle.main.executableURL?.path(percentEncoded: false) else { return }
+        let home = await engine.clientHomePath()
+        do {
+            let msg = try await engine.installCli(binary: exe, home: home)
+            showToast(msg)
+        } catch {
+            self.error = "\(error)"
+        }
+    }
+
+    func toggleRackSection(servers: Bool) async {
+        guard var current = settings else { return }
+        if servers {
+            current.patchBayServers.toggle()
+        } else {
+            current.patchBaySkills.toggle()
+        }
+        do {
+            settings = try await engine.saveSettings(current)
+            CommandMenus.refresh()
+        } catch {
+            self.error = "\(error)"
+        }
+    }
+
+    func stepTextScale(_ steps: Int32) async {
+        do {
+            _ = try await engine.stepTextSize(steps)
+            settings = await engine.loadSettings()
+            CommandMenus.refresh()
+        } catch {
+            self.error = "\(error)"
+        }
+    }
+
+    func updateSettings(_ mutate: (inout SettingsView) -> Void) async {
+        guard var current = settings else { return }
+        mutate(&current)
+        do {
+            let saved = try await engine.saveSettings(current)
+            settings = saved
+            UpdateChecker.shared.setBetaChannel(saved.betaUpdates)
+            applyAppearance(saved.appearance)
+            if !saved.patchBay && place == .patchBay {
+                place = .servers
+            }
+            CommandMenus.refresh()
+        } catch {
+            self.error = "\(error)"
+        }
+    }
+
+    func applyAppearance(_ mode: AppearanceMode) {
+        // Driven runs set their forced appearance in `AppDelegate`.
+        guard !Driver.isDriving else { return }
+        switch mode {
+        case .system:
+            NSApp.appearance = nil
+        case .light:
+            NSApp.appearance = NSAppearance(named: .aqua)
+        case .dark:
+            NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
+    }
+
+    func showToast(_ message: String) {
+        activeToast = message
+        Task {
+            try? await Task.sleep(for: .seconds(2.4))
+            if activeToast == message {
+                activeToast = nil
+            }
+        }
+    }
+
+    func startTour() {
+        tourStepIndex = 0
+    }
+}
+
+struct Engine: Sendable {
+    let core: Core
+
+    static func open() throws -> Engine {
+        let env = ProcessInfo.processInfo.environment
+        if Driver.isDriving || env["PATCHBAY_DRIVEN"] == "1" {
+            guard let folder = env["PATCHBAY_HOME"], !folder.isEmpty else {
+                return Engine(core: Core.inMemory())
+            }
+            let seedTeam = env["PATCHBAY_SHOT_TEAM"] == "1"
+            return Engine(core: try Core.openDriven(folder: folder, seedTeam: seedTeam))
+        }
+        return Engine(core: try Core.openLive(patchbayHome: env["PATCHBAY_HOME"]))
+    }
+
+    @concurrent func overview() async -> GatewayOverview {
+        core.overview()
+    }
+
+    @concurrent func reloadGateway() async -> GatewayOverview {
+        core.reloadGateway()
+    }
+
+    @concurrent func loadSettings() async -> SettingsView {
+        core.loadSettings()
+    }
+
+    @concurrent func saveSettings(_ view: SettingsView) async throws -> SettingsView {
+        try core.saveSettings(updated: view)
+    }
+
+    @concurrent func stepTextSize(_ steps: Int32) async throws -> Float {
+        try core.stepTextSize(steps: steps)
+    }
+
+    @concurrent func clientHomePath() async -> String {
+        core.clientHomePath()
+    }
+
+    @concurrent func installCli(binary: String, home: String) async throws -> String {
+        try installCliLink(binary: binary, home: home)
+    }
+
+    @concurrent func cliState(binary: String, home: String) async -> CliInstallState {
+        cliInstallState(binary: binary, home: home)
+    }
+}
