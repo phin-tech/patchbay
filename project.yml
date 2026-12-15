@@ -35,7 +35,7 @@ targets:
       - name: Embed and sign patchbay CLI helper
         basedOnDependencyAnalysis: false
         script: |
-          SRC="${SRCROOT}/target/release/patchbay-helper"
+          SRC="${SRCROOT}/target/release/patchbay"
           DST="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/patchbay"
           if [ -f "$SRC" ]; then
             mkdir -p "$(dirname "$DST")"

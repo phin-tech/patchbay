@@ -22,32 +22,16 @@ thiserror = "2"
 anyhow = "1"
 jiff = "0.2"
 insta = { version = "1", features = ["filters"] }
-# Pins the matching GPUI snapshot, whose API moves quickly; bump this deliberately.
-gpui-kit = "=0.9.1"
-# Phin Tech's shared GPUI parts, on the same gpui-kit: the palette, Keys, the Settings window and the themes. Bump it
-# with gpui-kit, and the patch below with it. Next to a checkout, `path = "../typecase"` changes both at once.
-typecase = { git = "https://git.phin.tech/sam/typecase.git", tag = "v0.29.0" }
-# Secrets in the Keychain, from the same tag: what the gateway injects into servers and the OAuth tokens it keeps.
+# Secrets in the Keychain: what the gateway injects into servers and the OAuth tokens it keeps.
 typecase-keychain = { git = "https://git.phin.tech/sam/typecase.git", tag = "v0.29.0" }
 
 # The build number, which app-release bumps along with the version above.
 [workspace.metadata.release]
 build = "11"
 
-# Typecase's patched gpui-base, from the same tag as Typecase. It changes nothing the app doesn't ask for; see
-# vendor/README.md there.
-[patch.crates-io]
-gpui-base = { git = "https://git.phin.tech/sam/typecase.git", tag = "v0.29.0" }
-
-# GPUI is slow unoptimised, so a debug build still optimises it, and only it.
 [profile.dev]
 debug = "limited"
 split-debuginfo = "unpacked"
-
-[profile.dev.package]
-gpui-pre = { opt-level = 3 }
-gpui-pre-platform = { opt-level = 3 }
-gpui-pre-macos = { opt-level = 3 }
 
 # Line tables keep a crash's backtrace readable without full debug info.
 [profile.release]

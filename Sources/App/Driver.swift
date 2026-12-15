@@ -254,6 +254,7 @@ enum DriverSliceHooks {
     static var handlers: [Handler] = [
         DriverServers.handle,
         DriverClientsLibrary.handle,
+        DriverRackAndShell.handle,
     ]
 
     static func canHandle(_ word: String) -> Bool {

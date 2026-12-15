@@ -30,6 +30,25 @@ struct RootView: View {
         .overlay(alignment: .bottom) {
             ToastBanner(model: model)
         }
+        .overlay(alignment: .bottomTrailing) {
+            TourOverlay(model: model)
+        }
+        .alert("Patchbay Quit Unexpectedly Last Time", isPresented: Binding(
+            get: { model.crashReportPath != nil },
+            set: { shown in if !shown { model.crashReportPath = nil } }
+        )) {
+            Button("Show Crash Log in Finder") {
+                if let path = model.crashReportPath, !Driver.isDriving {
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: path)])
+                }
+                model.crashReportPath = nil
+            }
+            Button("OK", role: .cancel) {
+                model.crashReportPath = nil
+            }
+        } message: {
+            Text("A crash report was saved to ~/Library/Logs/tech.phin.patchbay/.")
+        }
         .task {
             AppLinks.wire(model)
             await model.initialLoad()
@@ -40,6 +59,7 @@ struct RootView: View {
                 await model.servers.reload(using: model)
                 await model.clients.reload(using: model)
                 await model.library.reload(using: model)
+                await model.rack.reload(using: model)
             }
         }
         .onChange(of: model.filterText) { _, _ in

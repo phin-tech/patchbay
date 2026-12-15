@@ -84,10 +84,9 @@ ask for something harmless.
 
 ## CI
 
-GitHub Actions, on GitHub's Macs, since GPUI needs macOS and Metal. `.github/workflows/ci.yml` runs what `just check`
-and `just lint` do on every push to main and every pull request: formatting, clippy (with the screenshot feature too),
-the tests, cargo-deny and typos. Typecase and app-release come from git.phin.tech, which serves them without signing
-in. `.ci.star` still describes the same steps for [starci](https://git.phin.tech/sam/starci): `just ci` runs them here.
+GitHub Actions, on GitHub's Macs. `.github/workflows/ci.yml` runs formatting, clippy, workspace tests,
+`scripts/check` (XcodeGen/Swift 6 build + off-screen light/dark drives), `cargo-deny`, and `typos`.
+`.ci.star` describes the same steps for [starci](https://git.phin.tech/sam/starci): `just ci` runs them here.
 
 ## Releasing
 

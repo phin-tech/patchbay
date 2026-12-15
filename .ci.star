@@ -19,11 +19,11 @@ def cargo(name, command, needs = []):
 def ci(ctx):
     fmt = cargo("fmt", "cargo fmt --all --check")
     clippy = cargo("clippy", "cargo clippy --workspace --all-targets --locked -- -D warnings", needs = [fmt])
-    shots = cargo("clippy with screenshots", "cargo clippy -p patchbay --all-targets --locked --features screenshot -- -D warnings", needs = [fmt])
     test = cargo("test", "cargo test --workspace --locked", needs = [fmt])
+    app = cargo("app", "scripts/check", needs = [fmt])
     # The Mac has to have cargo-deny and typos on its PATH for this to check anything; without, it says so and passes.
     lint = cargo("lint", " && ".join([
         "if command -v cargo-deny >/dev/null; then cargo deny check; else echo no cargo-deny here; fi",
         "if command -v typos >/dev/null; then typos; else echo no typos here; fi",
     ]), needs = [fmt])
-    return [fmt, clippy, shots, test, lint]
+    return [fmt, clippy, test, app, lint]

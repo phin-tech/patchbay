@@ -66,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        installCrashReports(folder: AppLog.folder.path(percentEncoded: false))
         CommandMenus.refreshBeforeKeys()
         UpdateChecker.shared.start()
         if !Driver.isDriving, let model = AppLinks.model {
@@ -75,6 +76,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     NSApp.activate()
                 }
                 _ = GlobalHotkey.shared.register(hotkey)
+            }
+            if model.overview?.connectedClients == 0 {
+                CommandActions.openWelcomeWindow?()
             }
         }
     }

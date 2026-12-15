@@ -81,6 +81,7 @@ final class AppModel {
     let servers = ServersModel()
     let clients = ClientsModel()
     let library = LibraryModel()
+    let rack = PatchBayModel()
     let engine: Engine
 
     /// Hooks set by feature slices so top-level commands and navigation stay decoupled.
@@ -116,6 +117,17 @@ final class AppModel {
         await servers.reload(using: self)
         await clients.reload(using: self)
         await library.reload(using: self)
+        await rack.reload(using: self)
+        if !Driver.isDriving {
+            let diagnostics = FileManager.default.homeDirectoryForCurrentUser
+                .appending(path: "Library/Logs/DiagnosticReports")
+                .path(percentEncoded: false)
+            crashReportPath = unseenCrashReport(
+                logs: AppLog.folder.path(percentEncoded: false),
+                diagnostics: diagnostics,
+                process: ProcessInfo.processInfo.processName
+            )
+        }
         await onReloadSlices?()
         loaded = true
         CommandMenus.refresh()
@@ -127,6 +139,7 @@ final class AppModel {
         await servers.reload(using: self)
         await clients.reload(using: self)
         await library.reload(using: self)
+        await rack.reload(using: self)
         await onReloadSlices?()
         CommandMenus.refresh()
     }

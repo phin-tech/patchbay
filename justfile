@@ -3,18 +3,14 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 default:
     @just --list
 
-# Run the app from a bundle, which is what gives it its Dock icon
+# Run the built Patchbay.app
 [positional-arguments]
 run *args:
-    "$(scripts/bundle-macos.sh debug)" "$@"
+    "$(scripts/build)" "$@"
 
 # Run the app in a forced appearance: `just run-as dark`
 run-as appearance:
-    PATCHBAY_APPEARANCE={{appearance}} "$(scripts/bundle-macos.sh debug)"
-
-# Run the app with the element inspector (⌥⌘I): layout, styles and the source of whatever you pick
-inspect:
-    CARGO_FEATURES=devtools "$(scripts/bundle-macos.sh debug)"
+    PATCHBAY_APPEARANCE={{appearance}} "$(scripts/build)"
 
 # Run all tests, with cargo-nextest if it's installed (each test in a process of its own, and faster)
 test:
@@ -29,12 +25,10 @@ lint:
     if command -v cargo-deny >/dev/null; then cargo deny check; else echo "cargo-deny isn't installed: brew install cargo-deny"; fi
     if command -v typos >/dev/null; then typos; else echo "typos isn't installed: brew install typos-cli"; fi
 
-# Save a rendered frame to target/shots/<name>.png, without showing a window: `PATCHBAY_KEYS="space space" just shot`.
-# The settings are left alone; `PATCHBAY_SETTINGS=<file>` tries some, `PATCHBAY_WIDTH=600` a narrower window
+# Save a rendered frame using the hidden Driver (`scripts/drive <appearance> "<steps>"`).
 shot name="app" appearance="light":
-    @mkdir -p "${CARGO_TARGET_DIR:-target}/shots"
-    PATCHBAY_APPEARANCE={{appearance}} PATCHBAY_SHOT="$(cd "${CARGO_TARGET_DIR:-target}/shots" && pwd)/{{name}}.png" \
-        cargo run -p patchbay --features screenshot
+    @mkdir -p build/shots
+    scripts/drive {{appearance}} "place servers; shot build/shots/{{name}}.png"
 
 # Build Patchbay.app and put it in /Applications, signed only for this Mac
 install-local:
@@ -44,11 +38,11 @@ install-local:
 uninstall-local:
     rm -rf "/Applications/Patchbay.app"
 
-# Record a Time Profiler trace of a release build with symbols, to target/profile.trace, and open it in Instruments
+# Record a Time Profiler trace of Patchbay.app, to target/profile.trace, and open it in Instruments
 profile:
     rm -rf "${CARGO_TARGET_DIR:-target}/profile.trace"
     xcrun xctrace record --template 'Time Profiler' --output "${CARGO_TARGET_DIR:-target}/profile.trace" \
-        --launch -- "$(scripts/bundle-macos.sh profiling)"
+        --launch -- "$(scripts/build)"
     open "${CARGO_TARGET_DIR:-target}/profile.trace"
 
 # Rebuild packaging/AppIcon.icns from packaging/logo.png
@@ -58,12 +52,12 @@ icon:
 fmt:
     cargo fmt --all
 
-# Formatting, clippy (with the screenshot feature too, which nothing else compiles) and every test
+# Formatting, clippy, every workspace test, and the native macOS SwiftUI build + off-screen drives
 check:
     cargo fmt --all --check
     cargo clippy --workspace --all-targets -- -D warnings
-    cargo clippy -p patchbay --all-targets --features screenshot -- -D warnings
     cargo test --workspace
+    scripts/check
 
 # The LiteLLM sync against a real LiteLLM in Docker (crates/gateway/tests/litellm), which `just check` and CI leave out
 litellm-test:

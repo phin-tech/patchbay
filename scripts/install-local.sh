@@ -7,7 +7,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 dir=${1:-/Applications}
 target="$dir/Patchbay.app"
-built=$(dirname "$(dirname "$(dirname "$("$root/scripts/bundle-macos.sh" release)")")")
+built=$(dirname "$(dirname "$(dirname "$("$root/scripts/build")")")")
 
 # Copy beside the target and swap, so a failed copy leaves the old app in place.
 next=$(mktemp -d "$dir/.patchbay.XXXXXX")

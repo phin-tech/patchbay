@@ -27,6 +27,7 @@ pub mod library;
 mod links;
 mod logs;
 pub mod query;
+pub mod rack;
 pub mod servers;
 mod settings_ffi;
 pub mod teams;
@@ -44,6 +45,10 @@ pub use library::{
 pub use links::{PatchbayLink, link_scheme, read_patchbay_link};
 pub use logs::{LogLevel, LogSink, install_crash_reports, set_log_sink, unseen_crash_report};
 pub use query::{FilterSuggestion, server_filter_suggestions};
+pub use rack::{
+    RackCableKind, RackCableView, RackClientView, RackServerView, RackSkillView, RackSnapshotView,
+    StrandPoint, StrandSimulation, settled_strand_points,
+};
 pub use servers::{
     CatalogCategoryView, CatalogParamInput, CatalogParamView, CatalogServerView, CatalogSkillView,
     ClientImportCandidateView, ClientImportSelection, ClientImportVersionView,
