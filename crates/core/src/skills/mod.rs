@@ -611,13 +611,20 @@ pub fn take_over(folders: &Folders, folder: &str, now: &Stamp) -> Result<TakenOv
         }
     }
     if !store.join("SKILL.md").is_file() {
-        // The first client's copy, a folder of its own rather than a link, becomes the store's.
+        // Prefer a client's own folder; if the skill is only linked from elsewhere (for example a local git checkout),
+        // copy from that target into the store and leave the client's external link untouched below.
         let from = clients
             .iter()
             .map(|(_, at)| at)
             .find(|at| {
                 at.join("SKILL.md").is_file()
                     && fs::symlink_metadata(at).is_ok_and(|meta| meta.is_dir())
+            })
+            .or_else(|| {
+                clients
+                    .iter()
+                    .map(|(_, at)| at)
+                    .find(|at| at.join("SKILL.md").is_file())
             })
             .ok_or_else(|| SkillsError::NotInstalled(folder.to_string()))?;
         copy_into_place(from, &store)?;
@@ -647,7 +654,9 @@ pub fn take_over(folders: &Folders, folder: &str, now: &Stamp) -> Result<TakenOv
     let name = fs::read_to_string(store.join("SKILL.md"))
         .ok()
         .and_then(|text| discover::frontmatter(&text))
-        .map_or_else(|| folder.to_string(), |(name, _)| name);
+        .map(|(name, _)| name)
+        .filter(|name| folder_name(name) == folder)
+        .unwrap_or_else(|| folder.to_string());
     let path = store.display().to_string();
     let entry = Entry {
         source: path.clone(),
@@ -838,7 +847,7 @@ pub fn list(folders: &Folders) -> Vec<Skill> {
             .into_iter()
             .flatten()
             .flatten()
-            .filter(|entry| entry.path().is_dir())
+            .filter(|entry| entry.path().join("SKILL.md").is_file())
             .filter_map(|entry| entry.file_name().to_str().map(str::to_string))
             .filter(|name| !name.starts_with('.'))
             .collect()

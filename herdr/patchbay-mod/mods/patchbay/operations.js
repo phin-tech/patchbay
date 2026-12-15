@@ -58,8 +58,30 @@ export async function takeOverSkills(io, on, { names = [], all = false, project 
   if (all) args.push("--all");
   else args.push(...names);
   if (project) args.push("--project");
+  args.push("--json");
   const r = await io.run(args, { on, cwd: project || null });
   if (r.code !== 0) return { ok: false, message: failure(r, "patchbay skills take-over") };
+  const parsed = parseJSON(r.stdout);
+  if (parsed && Array.isArray(parsed.taken)) {
+    const taken = parsed.taken.length;
+    const skipped = Array.isArray(parsed.skipped) ? parsed.skipped : [];
+    if (taken === 0 && skipped.length > 0) {
+      const first = skipped[0];
+      const why = first?.reason ? `${first.name}: ${first.reason}` : first?.name || "skipped";
+      return {
+        ok: false,
+        message: `Could not adopt ${skipped.length} skill${skipped.length === 1 ? "" : "s"} (${why}).`,
+      };
+    }
+    if (taken === 0) {
+      return { ok: true, message: "Every skill is already managed by Patchbay." };
+    }
+    const suffix = skipped.length > 0 ? ` (${skipped.length} skipped)` : "";
+    return {
+      ok: true,
+      message: `Adopted ${taken} skill${taken === 1 ? "" : "s"} into Patchbay${suffix}.`,
+    };
+  }
   return { ok: true, message: lastLine(r.stdout) || "Adopted skills into Patchbay." };
 }
 
@@ -117,6 +139,24 @@ export async function removeServer(io, on, name) {
   const r = await io.run(["server", "remove", name, "--json"], { on });
   if (r.code !== 0) return { ok: false, message: failure(r, `patchbay server remove ${name}`) };
   return { ok: true, message: `Removed server ${name} and reloaded gateway.` };
+}
+
+export async function previewImportServers(io, on) {
+  const r = await io.run(["import", "--json"], { on });
+  const parsed = parseJSON(r.stdout);
+  if (r.code !== 0 || !parsed) return { ok: false, message: failure(r, "patchbay import") };
+  return { ok: true, data: parsed };
+}
+
+export async function adoptAllServers(io, on) {
+  const r = await io.run(["import", "--apply", "--json"], { on });
+  const parsed = parseJSON(r.stdout);
+  if (r.code !== 0) return { ok: false, message: failure(r, "patchbay import --apply") };
+  const n = parsed?.adopted?.length ?? 0;
+  return {
+    ok: true,
+    message: n > 0 ? `Adopted ${n} server${n === 1 ? "" : "s"} into Patchbay.` : "No new servers to adopt.",
+  };
 }
 
 export async function createLocalItem(io, on, { kind, slug, content, project = null }) {

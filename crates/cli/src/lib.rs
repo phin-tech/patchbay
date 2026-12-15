@@ -54,6 +54,10 @@ pub enum Command {
     ServerRemove {
         name: String,
     },
+    /// `import [--apply]` — gather MCP servers from AI clients and optionally adopt them into Patchbay.
+    Import {
+        apply: bool,
+    },
     /// `audit approvals`, `audit approve <key> <hash>`, `audit revoke <key>` — shared version-pinned approvals.
     AuditApprovals,
     AuditApprove {
@@ -101,6 +105,7 @@ const USAGE: &str = "usage: patchbay <command>
   server add [--name <name>] <url|command|json>
                             add or update an MCP server in patchbay.toml and reload the gateway
   server remove <name>      remove an MCP server from patchbay.toml and reload the gateway
+  import [--apply]          list servers found in your AI clients; --apply adopts them into Patchbay
   clients                   the AI clients Patchbay knows and whether each is connected
   connect <client> [--servers a,b|all] [--profile <name>] [--layout one|per-server|compact]
                             point a client at the gateway: one entry (every server's tools under its
@@ -161,6 +166,12 @@ pub fn parse<S: AsRef<str>>(args: &[S]) -> Option<Command> {
             server: args.get(1).map(|name| (*name).to_string()),
         }),
         "server" | "servers" => parse_server(&args[1..]),
+        "import" => {
+            let apply = args[1..]
+                .iter()
+                .any(|a| matches!(*a, "--apply" | "--all" | "-y"));
+            Ok(Command::Import { apply })
+        }
         "audit" => parse_audit(&args[1..]),
         "connect" => client(1).and_then(|client| connect_options(client, &args[2..])),
         "disconnect" => client(1).map(|client| Command::Disconnect { client }),
@@ -235,6 +246,12 @@ fn parse_server(args: &[&str]) -> Result<Command, String> {
         Some("remove" | "rm" | "delete") => {
             let name = args.get(1).ok_or("name the server to remove")?.to_string();
             Ok(Command::ServerRemove { name })
+        }
+        Some("adopt" | "import") => {
+            let apply = args[1..]
+                .iter()
+                .any(|a| matches!(*a, "--apply" | "--all" | "-y"));
+            Ok(Command::Import { apply })
         }
         Some(other) => Err(format!("server doesn't do {other}")),
         None => Err("say what to do with server: add or remove".to_string()),
@@ -733,6 +750,164 @@ impl Command {
                     )?;
                 } else {
                     writeln!(out, "Removed {name} from {}.", path.display())?;
+                }
+                reload(&home, secrets.as_ref(), out).await;
+            }
+            Command::Import { apply } => {
+                let (layers, _) = home.layers();
+                let resolved = resolve(&layers);
+                let known: Vec<patchbay_core::import::Known> = resolved
+                    .servers
+                    .iter()
+                    .map(|(name, server)| {
+                        let target = match &server.launch {
+                            patchbay_core::manifest::Launch::Http { url, .. } => url.clone(),
+                            patchbay_core::manifest::Launch::Stdio { command, args, .. } => {
+                                if args.is_empty() {
+                                    command.clone()
+                                } else {
+                                    let joined: Vec<String> =
+                                        args.iter().map(|a| a.value.to_string()).collect();
+                                    format!("{command} {}", joined.join(" "))
+                                }
+                            }
+                        };
+                        patchbay_core::import::Known {
+                            name: name.clone(),
+                            target,
+                        }
+                    })
+                    .collect();
+                let user = user_home();
+                let gathered = patchbay_core::import::gather(&user, &known);
+                let adoptable: Vec<&patchbay_core::import::Found> = gathered
+                    .found
+                    .iter()
+                    .filter(|f| f.patchbay_has.is_none() && !f.versions.is_empty())
+                    .collect();
+
+                if !apply {
+                    if json {
+                        let items: Vec<serde_json::Value> = gathered
+                            .found
+                            .iter()
+                            .map(|f| {
+                                let summary = f
+                                    .versions
+                                    .first()
+                                    .map(|v| patchbay_core::import::Summary::of(&v.server));
+                                let clients: Vec<String> = f
+                                    .versions
+                                    .iter()
+                                    .flat_map(|v| v.origins.iter())
+                                    .map(|o| o.client.name().to_string())
+                                    .collect();
+                                serde_json::json!({
+                                    "name": f.name,
+                                    "target": summary.as_ref().map(|s| s.target.as_str()).unwrap_or(""),
+                                    "keys": summary.map(|s| s.keys).unwrap_or_default(),
+                                    "clients": clients,
+                                    "already_in_patchbay": f.patchbay_has,
+                                })
+                            })
+                            .collect();
+                        writeln!(
+                            out,
+                            "{}",
+                            serde_json::json!({
+                                "servers": items,
+                                "unreadable": gathered.unreadable,
+                            })
+                        )?;
+                        return Ok(());
+                    }
+                    if gathered.found.is_empty() {
+                        writeln!(out, "No servers found in your AI clients.")?;
+                        return Ok(());
+                    }
+                    for f in &gathered.found {
+                        let target = f
+                            .versions
+                            .first()
+                            .map(|v| patchbay_core::import::Summary::of(&v.server).target)
+                            .unwrap_or_default();
+                        let status = match &f.patchbay_has {
+                            Some(has) => format!("already in Patchbay as {has}"),
+                            None => "ready to adopt".to_string(),
+                        };
+                        writeln!(out, "  {:<24} {:<40} ({status})", f.name, target)?;
+                    }
+                    if !adoptable.is_empty() {
+                        writeln!(
+                            out,
+                            "Run `patchbay import --apply` to adopt {} server{}.",
+                            adoptable.len(),
+                            if adoptable.len() == 1 { "" } else { "s" }
+                        )?;
+                    }
+                    return Ok(());
+                }
+
+                if adoptable.is_empty() {
+                    if json {
+                        writeln!(out, "{}", serde_json::json!({ "adopted": [] }))?;
+                    } else {
+                        writeln!(out, "No new servers to adopt.")?;
+                    }
+                    return Ok(());
+                }
+                let chosen: Vec<(&patchbay_core::import::Found, usize)> =
+                    adoptable.iter().map(|f| (*f, 0)).collect();
+                let snippet = patchbay_core::import::pasted(&chosen);
+                let pasted = patchbay_core::paste::read(&snippet)
+                    .map_err(|error| anyhow::anyhow!("{error}"))?;
+                let path = home.manifest();
+                let current = std::fs::read_to_string(&path).unwrap_or_default();
+                let updated = patchbay_core::manifest::edit::add(&current, &pasted)
+                    .map_err(|error| anyhow::anyhow!("{error}"))?;
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                for server in &pasted {
+                    for secret in &server.secrets {
+                        if let Some(value) = &secret.value {
+                            secrets.set(&format!("me/{}", secret.name), value)?;
+                        }
+                    }
+                }
+                patchbay_core::write_atomically(&path, updated.as_bytes())?;
+
+                // Only remove user-level copies from clients; leave shared `.mcp.json` project files untouched.
+                let taken: Vec<(patchbay_core::import::Origin, String)> = adoptable
+                    .iter()
+                    .flat_map(|f| {
+                        f.versions[0]
+                            .origins
+                            .iter()
+                            .filter(|o| matches!(o.kept, patchbay_core::import::Kept::User))
+                            .map(|o| (o.clone(), f.name.clone()))
+                    })
+                    .collect();
+                let backups = home.root().join("backups");
+                let failed = patchbay_core::import::take_out(&user, &backups, &taken);
+                let adopted_names: Vec<&str> = pasted.iter().map(|s| s.name.as_str()).collect();
+                if json {
+                    writeln!(
+                        out,
+                        "{}",
+                        serde_json::json!({
+                            "adopted": adopted_names,
+                            "cleanup_errors": failed.iter().map(|(o, e)| format!("{}: {e}", o.client.name())).collect::<Vec<_>>(),
+                        })
+                    )?;
+                } else {
+                    writeln!(
+                        out,
+                        "Adopted {} server{}: {}.",
+                        adopted_names.len(),
+                        if adopted_names.len() == 1 { "" } else { "s" },
+                        adopted_names.join(", ")
+                    )?;
                 }
                 reload(&home, secrets.as_ref(), out).await;
             }

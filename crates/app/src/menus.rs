@@ -34,6 +34,7 @@ pub fn menus() -> Vec<Menu> {
             vec![
                 run(t!("About %{app}", app = APP), "app.about"),
                 run(t!("Check for Updates…"), "app.check-updates"),
+                run(t!("Install Command Line Tool…"), "app.install-cli"),
                 MenuItem::separator(),
                 run(t!("Settings…"), "app.settings"),
                 MenuItem::separator(),

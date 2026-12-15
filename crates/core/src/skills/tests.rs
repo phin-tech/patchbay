@@ -416,6 +416,50 @@ fn taking_over_a_skill_keeps_a_copy_whose_line_endings_differ() {
 }
 
 #[test]
+fn taking_over_a_symlinked_skill_copies_it_into_the_store_and_leaves_the_link() {
+    let home = folder("take-symlink");
+    let folders = Folders::new(&home);
+    let external = home.join("external-repo/skills/typecase");
+    fs::create_dir_all(&external).unwrap();
+    fs::write(
+        external.join("SKILL.md"),
+        "---\nname: typecase\ndescription: Typecase rules\n---\nBody\n",
+    )
+    .unwrap();
+    fs::create_dir_all(home.join(".claude/skills")).unwrap();
+    std::os::unix::fs::symlink(&external, home.join(".claude/skills/typecase")).unwrap();
+
+    let taken = super::take_over(&folders, "typecase", &"now".into()).unwrap();
+    assert_eq!(taken.name, "typecase");
+    assert_eq!(taken.linked, []);
+    assert_eq!(taken.kept, [Client::ClaudeCode]);
+    assert!(folders.store().join("typecase/SKILL.md").is_file());
+    assert_eq!(
+        fs::read_link(home.join(".claude/skills/typecase")).unwrap(),
+        external
+    );
+    let listed = list(&folders);
+    assert_eq!(listed.len(), 1);
+    assert!(listed[0].managed());
+}
+
+#[test]
+fn listing_skips_folders_without_a_skill_file() {
+    let home = folder("list-no-skill-md");
+    let folders = Folders::new(&home);
+    fs::create_dir_all(home.join(".claude/skills/synced/bucket")).unwrap();
+    fs::create_dir_all(home.join(".claude/skills/real")).unwrap();
+    fs::write(
+        home.join(".claude/skills/real/SKILL.md"),
+        "---\nname: real\ndescription: Real skill\n---\n",
+    )
+    .unwrap();
+
+    let names: Vec<String> = list(&folders).into_iter().map(|s| s.folder).collect();
+    assert_eq!(names, ["real"]);
+}
+
+#[test]
 fn an_update_applies_only_what_was_listed() {
     let home = folder("update-listed-home");
     let folders = Folders::new(&home);

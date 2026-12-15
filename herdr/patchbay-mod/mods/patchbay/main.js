@@ -57,6 +57,8 @@ import {
   setSecret,
   addServer,
   removeServer,
+  previewImportServers,
+  adoptAllServers,
   createLocalItem,
   saveTextFile,
   approveAudit,
@@ -402,6 +404,10 @@ export default class PatchbayMod extends View {
     }
     if (this.role === "secret-set") {
       this.initSecretSet(p, cx);
+      return;
+    }
+    if (this.role === "import-servers") {
+      this.initImportServers(p, cx);
       return;
     }
     if (this.role === "remove" || this.role === "audit") {
@@ -792,6 +798,43 @@ export default class PatchbayMod extends View {
     });
   }
 
+  initImportServers(p, cx) {
+    this.impMachine = p?.machine ?? null;
+    this.impLoading = true;
+    this.impBusy = false;
+    this.impError = null;
+    this.impServers = [];
+    if (checking()) return;
+    cx.spawn(async (cx) => {
+      const io = this.machineIO(cx);
+      const res = await previewImportServers(io, this.impMachine);
+      this.impLoading = false;
+      if (!res.ok) this.impError = res.message;
+      else this.impServers = res.data?.servers ?? [];
+      cx.notify();
+    });
+  }
+
+  submitImportServers(cx) {
+    if (this.impBusy) return;
+    this.impBusy = true;
+    this.impError = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const io = this.machineIO(cx);
+      const res = await adoptAllServers(io, this.impMachine);
+      this.impBusy = false;
+      if (!res.ok) {
+        this.impError = res.message;
+        cx.notify();
+        return;
+      }
+      channel.postNotice("info", res.message);
+      channel.sendRequest({ type: "refresh" });
+      closeOverlay(blockProps()?.overlay);
+    });
+  }
+
   initTeamUpdate(p, cx) {
     this.teamName = p?.team ?? "";
     this.teamMachine = p?.machine ?? null;
@@ -1072,6 +1115,43 @@ export default class PatchbayMod extends View {
     });
   }
 
+  initImportServers(p, cx) {
+    this.impMachine = p?.machine ?? null;
+    this.impLoading = true;
+    this.impBusy = false;
+    this.impError = null;
+    this.impServers = [];
+    if (checking()) return;
+    cx.spawn(async (cx) => {
+      const io = this.machineIO(cx);
+      const res = await previewImportServers(io, this.impMachine);
+      this.impLoading = false;
+      if (!res.ok) this.impError = res.message;
+      else this.impServers = res.data?.servers ?? [];
+      cx.notify();
+    });
+  }
+
+  submitImportServers(cx) {
+    if (this.impBusy) return;
+    this.impBusy = true;
+    this.impError = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const io = this.machineIO(cx);
+      const res = await adoptAllServers(io, this.impMachine);
+      this.impBusy = false;
+      if (!res.ok) {
+        this.impError = res.message;
+        cx.notify();
+        return;
+      }
+      channel.postNotice("info", res.message);
+      channel.sendRequest({ type: "refresh" });
+      closeOverlay(blockProps()?.overlay);
+    });
+  }
+
   initSecretSet(p, _cx) {
     this.secMachine = p?.machine ?? null;
     this.secServer = p?.server ?? "";
@@ -1116,6 +1196,43 @@ export default class PatchbayMod extends View {
     });
   }
 
+  initImportServers(p, cx) {
+    this.impMachine = p?.machine ?? null;
+    this.impLoading = true;
+    this.impBusy = false;
+    this.impError = null;
+    this.impServers = [];
+    if (checking()) return;
+    cx.spawn(async (cx) => {
+      const io = this.machineIO(cx);
+      const res = await previewImportServers(io, this.impMachine);
+      this.impLoading = false;
+      if (!res.ok) this.impError = res.message;
+      else this.impServers = res.data?.servers ?? [];
+      cx.notify();
+    });
+  }
+
+  submitImportServers(cx) {
+    if (this.impBusy) return;
+    this.impBusy = true;
+    this.impError = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const io = this.machineIO(cx);
+      const res = await adoptAllServers(io, this.impMachine);
+      this.impBusy = false;
+      if (!res.ok) {
+        this.impError = res.message;
+        cx.notify();
+        return;
+      }
+      channel.postNotice("info", res.message);
+      channel.sendRequest({ type: "refresh" });
+      closeOverlay(blockProps()?.overlay);
+    });
+  }
+
   fetchTeamAdd(cx) {
     const url = this.teamUrl.trim();
     if (!url || this.teamLoading) return;
@@ -1147,6 +1264,7 @@ export default class PatchbayMod extends View {
     if (this.role === "create-local") return this.renderCreateLocalDialog(cx);
     if (this.role === "server-add") return this.renderServerAddDialog(cx);
     if (this.role === "secret-set") return this.renderSecretSetDialog(cx);
+    if (this.role === "import-servers") return this.renderImportServersDialog(cx);
     return this.renderPanel(cx);
   }
 
@@ -1808,6 +1926,21 @@ export default class PatchbayMod extends View {
                     )
                     .child(
                       secondaryBtn(
+                        "pb-srv-adopt",
+                        "Adopt",
+                        t,
+                        () =>
+                          openOverlay({
+                            mod: "patchbay",
+                            kind: "dialog",
+                            width: 480,
+                            props: { role: "import-servers", machine: this.state.machine },
+                          }),
+                        { h: 26, px: 8 }
+                      )
+                    )
+                    .child(
+                      secondaryBtn(
                         "pb-srv-secret",
                         "Set key",
                         t,
@@ -1852,12 +1985,33 @@ export default class PatchbayMod extends View {
                               `Adopt all (${unmanagedCount})`,
                               t,
                               (_e, cx) =>
-                                this.runMutation(cx, "Adopting skills…", (io) =>
-                                  takeOverSkills(io, this.state.machine, {
+                                this.runMutation(cx, "Adopting skills…", async (io) => {
+                                  if (this.scope === "project") {
+                                    return takeOverSkills(io, this.state.machine, {
+                                      all: true,
+                                      project: this.state.project,
+                                    });
+                                  }
+                                  const globalRes = await takeOverSkills(io, this.state.machine, {
                                     all: true,
-                                    project: this.scope === "project" ? this.state.project : null,
-                                  })
-                                ),
+                                    project: null,
+                                  });
+                                  const hasProjectUnmanaged =
+                                    this.scope === "all" &&
+                                    this.state.project &&
+                                    (this.state.projectSkills || []).some((s) => !s.managed);
+                                  if (!hasProjectUnmanaged) return globalRes;
+                                  const projectRes = await takeOverSkills(io, this.state.machine, {
+                                    all: true,
+                                    project: this.state.project,
+                                  });
+                                  if (!globalRes.ok) return globalRes;
+                                  if (!projectRes.ok) return projectRes;
+                                  return {
+                                    ok: true,
+                                    message: `${globalRes.message} ${projectRes.message}`,
+                                  };
+                                }),
                               { h: 26, px: 8 }
                             )
                           )
@@ -2607,6 +2761,34 @@ export default class PatchbayMod extends View {
                 { h: 24, px: 8, icon: "shield" }
               )
             )
+            .when((item.findings?.length ?? 0) > 0 && Boolean(item.hash) && !item.approved, (row) =>
+              row.child(
+                secondaryBtn(
+                  `act-approve-${item.id}`,
+                  "Approve",
+                  t,
+                  (_e, cx) =>
+                    this.runMutation(cx, `Approving ${item.name}…`, (io) =>
+                      approveAudit(io, this.state.machine, { key: item.id, hash: item.hash })
+                    ),
+                  { h: 24, px: 8, icon: "check", color: pal.emeraldText }
+                )
+              )
+            )
+            .when(Boolean(item.approved), (row) =>
+              row.child(
+                secondaryBtn(
+                  `act-revoke-${item.id}`,
+                  "Revoke",
+                  t,
+                  (_e, cx) =>
+                    this.runMutation(cx, `Revoking approval…`, (io) =>
+                      revokeAudit(io, this.state.machine, item.id)
+                    ),
+                  { h: 24, px: 8, color: pal.amberText }
+                )
+              )
+            )
             .when(item.kind === "skills" || item.managed, (row) =>
               row.child(
                 secondaryBtn(
@@ -2637,6 +2819,7 @@ export default class PatchbayMod extends View {
   renderClients(t, s, cx) {
     const pal = palette(t);
     const clients = this.state.clients ?? [];
+    const unconnected = clients.filter((c) => c.state === "not_connected");
     return v_flex()
       .id("pb-clients-scroll")
       .flex_1()
@@ -2644,6 +2827,40 @@ export default class PatchbayMod extends View {
       .overflow_y_scrollbar()
       .p(12)
       .gap(8)
+      .when(unconnected.length > 0, (el) =>
+        el.child(
+          h_flex()
+            .gap(6)
+            .items_center()
+            .justify_between()
+            .child(
+              div()
+                .text_size(s.secondary)
+                .text_color(pal.muted)
+                .child(`${unconnected.length} installed client${unconnected.length === 1 ? "" : "s"} not connected`)
+            )
+            .child(
+              primaryBtn(
+                "cli-connect-all",
+                `Connect all (${unconnected.length})`,
+                t,
+                (_e, cx) =>
+                  this.runMutation(cx, "Connecting clients…", async (io) => {
+                    let connectedCount = 0;
+                    for (const c of unconnected) {
+                      const res = await toggleClient(io, this.state.machine, { slug: c.slug, connect: true });
+                      if (res.ok) connectedCount += 1;
+                    }
+                    return {
+                      ok: true,
+                      message: `Connected ${connectedCount} client${connectedCount === 1 ? "" : "s"} to Patchbay.`,
+                    };
+                  }),
+                { h: 26, px: 9 }
+              )
+            )
+        )
+      )
       .when(clients.length === 0, (el) =>
         el.child(div().text_size(s.secondary).text_color(pal.dim).child("No clients reported."))
       )
@@ -3418,6 +3635,45 @@ export default class PatchbayMod extends View {
               .gap(6)
               .flex_none()
               .items_center()
+              .when((item.findings?.length ?? 0) > 0 && Boolean(item.hash) && !item.approved, (row) =>
+                row.child(
+                  secondaryBtn(
+                    "pb-rdr-approve",
+                    "Approve",
+                    t,
+                    (_e, cx) => {
+                      channel.sendRequest({
+                        type: "audit-approve",
+                        key: item.id,
+                        hash: item.hash,
+                        name: item.name,
+                      });
+                      this.readerItem = { ...item, approved: true };
+                      cx.notify();
+                    },
+                    { h: 26, px: 9, icon: "check", color: pal.emeraldText }
+                  )
+                )
+              )
+              .when(Boolean(item.approved), (row) =>
+                row.child(
+                  secondaryBtn(
+                    "pb-rdr-revoke",
+                    "Revoke",
+                    t,
+                    (_e, cx) => {
+                      channel.sendRequest({
+                        type: "audit-revoke",
+                        key: item.id,
+                        name: item.name,
+                      });
+                      this.readerItem = { ...item, approved: false };
+                      cx.notify();
+                    },
+                    { h: 26, px: 9, color: pal.amberText }
+                  )
+                )
+              )
               .when(canEdit && this.readerMode === "read", (row) =>
                 row.child(
                   secondaryBtn(
@@ -3846,6 +4102,105 @@ export default class PatchbayMod extends View {
               : this.secAccount.trim() && this.secValue.trim()
                 ? primaryBtn("pb-sec-go", "Save to Keychain", t, (_e, cx) => this.submitSecretSet(cx))
                 : disabledBtn("pb-sec-none", "Save to Keychain", t)
+          )
+      );
+  }
+
+  renderImportServersDialog(cx) {
+    const t = theme();
+    const pal = palette(t);
+    const s = fontSizes();
+    const overlay = blockProps()?.overlay;
+    const adoptable = this.impServers.filter((srv) => !srv.already_in_patchbay);
+
+    return v_flex()
+      .id("pb-dlg-import")
+      .w_full()
+      .p(16)
+      .gap(10)
+      .bg(t.popover)
+      .text_color(t.foreground)
+      .child(
+        h_flex()
+          .items_center()
+          .justify_between()
+          .child(div().text_size(s.dialog).font_semibold().child("Adopt servers from AI clients"))
+          .child(div().text_size(s.label).text_color(t.dim).child("Esc"))
+      )
+      .when(this.impLoading, (el) =>
+        el.child(
+          h_flex()
+            .gap(6)
+            .items_center()
+            .text_color(t.muted)
+            .child(uiIcon("ring", 13, t.muted).spin(900))
+            .child("Scanning AI client configs…")
+        )
+      )
+      .when(Boolean(this.impError), (el) =>
+        el.child(div().text_size(s.secondary).text_color("#f87171").child(this.impError))
+      )
+      .when(!this.impLoading && !this.impError && this.impServers.length === 0, (el) =>
+        el.child(
+          div()
+            .text_size(s.secondary)
+            .text_color(t.muted)
+            .child("No unmanaged MCP servers found in your AI clients.")
+        )
+      )
+      .when(!this.impLoading && this.impServers.length > 0, (el) =>
+        el.child(
+          v_flex()
+            .max_h(240)
+            .overflow_y_scrollbar()
+            .gap(6)
+            .children(
+              this.impServers.map((srv) =>
+                v_flex()
+                  .id(`imp-${srv.name}`)
+                  .p(8)
+                  .gap(2)
+                  .rounded(6)
+                  .bg(pal.card)
+                  .border_1()
+                  .border_color(pal.border)
+                  .child(
+                    h_flex()
+                      .gap(6)
+                      .items_center()
+                      .justify_between()
+                      .child(div().font_semibold().child(srv.name))
+                      .child(
+                        srv.already_in_patchbay
+                          ? pill("Already in Patchbay", t)
+                          : pill((srv.clients ?? []).join(", ") || "Client", t, {
+                              bg: pal.indigoBg,
+                              border: pal.indigoBorder,
+                              fg: pal.indigoText,
+                            })
+                      )
+                  )
+                  .when(Boolean(srv.target), (col) =>
+                    col.child(div().font_family(monoFont()).text_size(s.label).text_color(t.dim).truncate().child(srv.target))
+                  )
+              )
+            )
+        )
+      )
+      .child(
+        h_flex()
+          .pt(6)
+          .gap(8)
+          .justify_end()
+          .child(secondaryBtn("pb-imp-cancel", "Close", t, () => closeOverlay(overlay)))
+          .when(adoptable.length > 0, (row) =>
+            row.child(
+              this.impBusy
+                ? disabledBtn("pb-imp-busy", "Adopting…", t, { spin: true })
+                : primaryBtn("pb-imp-go", `Adopt all (${adoptable.length})`, t, (_e, cx) =>
+                    this.submitImportServers(cx)
+                  )
+            )
           )
       );
   }

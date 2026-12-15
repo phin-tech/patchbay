@@ -20,6 +20,7 @@ pub const COMMANDS: &[&str] = &[
     "app.check-updates",
     "app.hide",
     "app.hide-others",
+    "app.install-cli",
     "app.keys",
     "app.logs",
     "app.palette",
@@ -109,6 +110,7 @@ pub fn run(name: &str, window: &mut Window, cx: &mut App) -> bool {
             }
         }
         "app.logs" => logging::reveal(cx),
+        "app.install-cli" => install_cli(window, cx),
         "app.welcome" => welcome::open(cx),
         // From a window with no tour of its own, the tour runs in a main window.
         "app.tour" => view::run_in_front("app.tour", cx),
@@ -143,6 +145,48 @@ pub fn run(name: &str, window: &mut Window, cx: &mut App) -> bool {
         _ => return false,
     }
     true
+}
+
+/// Creates or updates `~/.local/bin/patchbay` pointing at the running app binary.
+fn install_cli(window: &mut Window, cx: &mut App) {
+    let result = (|| -> anyhow::Result<std::path::PathBuf> {
+        let exe = std::env::current_exe()?;
+        let home = std::env::var_os("HOME")
+            .map(std::path::PathBuf::from)
+            .ok_or_else(|| anyhow::anyhow!("HOME isn't set"))?;
+        let bin = home.join(".local/bin");
+        std::fs::create_dir_all(&bin)?;
+        let link = bin.join("patchbay");
+        if let Ok(meta) = std::fs::symlink_metadata(&link) {
+            if meta.file_type().is_symlink() {
+                std::fs::remove_file(&link)?;
+            } else {
+                anyhow::bail!(
+                    "{} already exists and isn't a symlink; move it aside first",
+                    link.display()
+                );
+            }
+        }
+        std::os::unix::fs::symlink(&exe, &link)?;
+        Ok(link)
+    })();
+    match result {
+        Ok(link) => tell(
+            &t!("Installed the patchbay command"),
+            &t!(
+                "Linked %{path}. Make sure ~/.local/bin is on your PATH.",
+                path = link.display().to_string()
+            ),
+            window,
+            cx,
+        ),
+        Err(error) => tell(
+            &t!("Couldn't install the patchbay command"),
+            &format!("{error:#}"),
+            window,
+            cx,
+        ),
+    }
 }
 
 /// Shows a message on `window`, with an OK button.
