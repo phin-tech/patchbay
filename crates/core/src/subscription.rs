@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Home;
 use crate::clients::Client;
+use crate::definitions;
 use crate::manifest::{Manifest, edit};
 use crate::secrets::Secrets;
 use crate::share::{self, TeamError};
@@ -136,6 +137,10 @@ pub enum Part {
     Profile,
     SkillSource,
     Skill,
+    AgentSource,
+    Agent,
+    InstructionSource,
+    Instruction,
 }
 
 impl Part {
@@ -148,6 +153,10 @@ impl Part {
             Part::Profile => "profile",
             Part::SkillSource => "skills from",
             Part::Skill => "skill",
+            Part::AgentSource => "agents from",
+            Part::Agent => "agent",
+            Part::InstructionSource => "instructions from",
+            Part::Instruction => "instruction",
         }
     }
 }
@@ -411,6 +420,8 @@ pub struct TeamSkills {
     pub own: Vec<String>,
     /// Each skill, or source, that couldn't be installed, and why.
     pub failed: Vec<(String, String)>,
+    /// What a look through an installed skill's files turned up, for those where it turned up anything.
+    pub findings: Vec<(String, Vec<skills::Finding>)>,
 }
 
 /// Installs the skills `pending` adds to the team's `install`, from the team's sources, for every client found on this
@@ -430,7 +441,7 @@ pub fn install_skills(folders: &Folders, pending: &Pending, now: &Stamp) -> Team
     let Ok(manifest) = Manifest::from_toml(&pending.text) else {
         return done;
     };
-    let lock = skills::Lock::read(folders.lock());
+    let lock = folders.read_lock();
     wanted.retain(|name| {
         let there = lock.get(name).is_some();
         if there {
@@ -467,7 +478,14 @@ pub fn install_skills(folders: &Folders, pending: &Pending, now: &Stamp) -> Team
                 continue;
             };
             match skills::install(folders, &preview, &found, &clients, now) {
-                Ok(_) => done.installed.push(name),
+                Ok(installed) => {
+                    for skill in installed {
+                        if !skill.findings.is_empty() {
+                            done.findings.push((skill.name, skill.findings));
+                        }
+                    }
+                    done.installed.push(name);
+                }
                 Err(SkillsError::NotOurs(_)) => done.own.push(name),
                 Err(error) => done.failed.push((name, error.to_string())),
             }
@@ -477,6 +495,107 @@ pub fn install_skills(folders: &Folders, pending: &Pending, now: &Stamp) -> Team
     for name in wanted {
         done.failed
             .push((name, "none of the team's skill sources has it".to_string()));
+    }
+    done
+}
+
+/// What installing a team's agent definitions and instructions did, one by one, as `kind name`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TeamDefinitions {
+    pub installed: Vec<(definitions::Kind, String)>,
+    /// Installed already, so its updates come through checking.
+    pub already: Vec<(definitions::Kind, String)>,
+    /// A file of the person's own, or one they edited, has the name, so it's left as it is.
+    pub own: Vec<(definitions::Kind, String)>,
+    /// Each one, or source, that couldn't be installed, and why.
+    pub failed: Vec<(String, String)>,
+    /// What a look through each installed one turned up, for those where it turned up anything.
+    pub findings: Vec<(String, Vec<skills::Finding>)>,
+}
+
+/// Installs the agent definitions and instructions `pending` adds to the team's `install`, as
+/// [`install_skills`] installs skills: from the team's sources, nothing already there overwritten, and nothing
+/// removed because a team dropped it.
+pub fn install_definitions(
+    folders: &definitions::Folders,
+    pending: &Pending,
+    now: &Stamp,
+) -> TeamDefinitions {
+    let mut done = TeamDefinitions::default();
+    let Ok(manifest) = Manifest::from_toml(&pending.text) else {
+        return done;
+    };
+    let lock = definitions::Lock::read(folders).unwrap_or_default();
+    for (kind, part, spec) in [
+        (definitions::Kind::Agent, Part::Agent, &manifest.agents),
+        (
+            definitions::Kind::Instruction,
+            Part::Instruction,
+            &manifest.instructions,
+        ),
+    ] {
+        let mut wanted: Vec<String> = pending
+            .changes
+            .iter()
+            .filter(|change| change.part == part && change.how == How::Added)
+            .map(|change| change.name.clone())
+            .collect();
+        wanted.retain(|name| {
+            let there = lock.get(kind, name).is_some();
+            if there {
+                done.already.push((kind, name.clone()));
+            }
+            !there
+        });
+        for written in &spec.sources {
+            if wanted.is_empty() {
+                break;
+            }
+            let source = match skill_source(written, pending) {
+                Ok(source) => source,
+                Err(why) => {
+                    done.failed.push((written.clone(), why));
+                    continue;
+                }
+            };
+            let preview = match definitions::Preview::fetch(kind, source) {
+                Ok(preview) => preview,
+                Err(definitions::DefinitionsError::NoneIn(..)) => continue,
+                Err(error) => {
+                    done.failed.push((written.clone(), error.to_string()));
+                    continue;
+                }
+            };
+            let mut left = Vec::new();
+            for name in wanted {
+                let Ok(found) = preview.choose(std::slice::from_ref(&name)) else {
+                    left.push(name);
+                    continue;
+                };
+                match definitions::install(folders, &preview, &found, now) {
+                    Ok(installed) => {
+                        for one in installed {
+                            if !one.findings.is_empty() {
+                                done.findings.push((one.name, one.findings));
+                            }
+                        }
+                        done.installed.push((kind, name));
+                    }
+                    Err(
+                        definitions::DefinitionsError::NotOurs(_)
+                        | definitions::DefinitionsError::Edited(_),
+                    ) => done.own.push((kind, name)),
+                    Err(error) => done.failed.push((name, error.to_string())),
+                }
+            }
+            wanted = left;
+        }
+        for name in wanted {
+            done.failed.push((
+                name,
+                format!("none of the team's {} sources has it", kind.as_str()),
+            ));
+        }
     }
     done
 }
@@ -571,6 +690,23 @@ pub fn changes(before: &Manifest, after: &Manifest) -> Vec<Change> {
         &before.skills.install,
         &after.skills.install,
     );
+    for (source, one, before, after) in [
+        (
+            Part::AgentSource,
+            Part::Agent,
+            &before.agents,
+            &after.agents,
+        ),
+        (
+            Part::InstructionSource,
+            Part::Instruction,
+            &before.instructions,
+            &after.instructions,
+        ),
+    ] {
+        listed(&mut changes, source, &before.sources, &after.sources);
+        listed(&mut changes, one, &before.install, &after.install);
+    }
     changes
 }
 
@@ -724,7 +860,11 @@ fn fetch_manifest(source: &Source) -> Result<(String, String, Manifest), TeamErr
         .map_err(|_| TeamError::NoManifest(source.url.clone()))?;
     let manifest =
         Manifest::from_toml(&text).map_err(|error| TeamError::Broken(error.to_string()))?;
-    if manifest.servers.is_empty() && manifest.skills.is_empty() {
+    if manifest.servers.is_empty()
+        && manifest.skills.is_empty()
+        && manifest.agents.is_empty()
+        && manifest.instructions.is_empty()
+    {
         return Err(TeamError::NothingShared);
     }
     Ok((commit, text, manifest))

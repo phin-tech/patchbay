@@ -53,6 +53,40 @@ to and never empties. Like the CLI, `patchbay skills` finds it in `$XDG_STATE_HO
 opencode's folder in `$XDG_CONFIG_HOME`. The app, opened from the Finder, never sees those, so if you set them, set
 them for apps too (`launchctl setenv`) or the app and your terminal will each keep their own record.
 
+## What to read first
+
+A skill is instructions an agent follows, so Patchbay looks through every file of one for what you'd want to see
+first, and lists it with the file and line:
+
+- instructions to ignore earlier ones, or to keep something from you
+- characters you can't see
+- commands that run what they download or decode, or delete your home folder
+- commands that reach for keys and passwords, or send them somewhere
+- commands that turn off an agent's permission checks or run as root, and compiled programs
+
+It shows these in **Add Skills…** before you install, on a skill's page, and for the files an update adds or changes.
+`patchbay skills add --list`, `check` and `update` show them too, and `patchbay skills audit [name…]` looks through
+what's installed. `add` with skills named, and `update`, list them as they go ahead: nothing is refused for a finding.
+
+It reads line by line for known shapes. It finds the careless and the blatant, not the clever, so nothing found is
+not a promise that a skill is safe.
+
+## For one project
+
+```sh
+cd ~/src/my-app
+patchbay skills add vercel-labs/agent-skills --skill web-design-guidelines --project
+patchbay skills list --project
+```
+
+`--project` (or `-p`) installs into the project in the current folder, as `npx skills add` does without `-g`: the skill
+is kept in `.agents/skills/`, linked into `.claude/skills/` for Claude Code (the other tools read `.agents/skills`
+themselves), and recorded in the project's `skills-lock.json`. Commit all three and everyone working on the project has
+the skill. `list`, `remove`, `check`, `update` and `audit` take `--project` too.
+
+Unlike the CLI, Patchbay installs for every project unless you ask for this one. The app's Skills place shows only what's
+installed for every project. A skill the CLI installed with `--copy` is listed, and left to the CLI to update.
+
 ## Skills of your own
 
 A skill you put in a folder yourself shows as **Your own**, and Patchbay never replaces or removes it. **Take Over** on
@@ -81,8 +115,9 @@ patchbay skills add owner/repo --list    # what's in it, without installing
 patchbay skills list                     # every skill, where it's from, and which tools have it
 patchbay skills check                    # which have changed at their source
 patchbay skills update                   # list those changes, then apply them
+patchbay skills audit                    # what to read first in each installed skill
 patchbay skills remove web-design-guidelines
 ```
 
 `add` takes the flags `npx skills add` takes: `--skill` (or `-s`, `'*'` for every one), `--agent` (or `-a`, `'*'`
-for every tool), `--list`, and `-g` and `-y`, which change nothing since Patchbay always installs for every project.
+for every tool), `--list`, `--project` (or `-p`), `-g`, and `-y`, which changes nothing since Patchbay never asks.

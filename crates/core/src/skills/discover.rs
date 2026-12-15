@@ -316,6 +316,42 @@ pub fn frontmatter(text: &str) -> Option<(String, String)> {
     Some((name, description))
 }
 
+/// One top-level frontmatter value of `text`, cleaned to a single line, if it has one.
+pub(crate) fn field(text: &str, key: &str) -> Option<String> {
+    let (block, _) = split(text)?;
+    let value = scalar(&block, key)?;
+    let value: String = value
+        .chars()
+        .filter(|c| !c.is_control() || *c == '\n')
+        .collect();
+    let value = value.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!value.is_empty()).then_some(value)
+}
+
+/// What follows the frontmatter of `text`, or all of it if it has none.
+pub(crate) fn body(text: &str) -> &str {
+    split(text).map_or(text, |(_, rest)| rest)
+}
+
+/// The lines of the frontmatter, and the text after its closing `---`.
+fn split(text: &str) -> Option<(Vec<&str>, &str)> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let rest = text.strip_prefix("---")?;
+    let rest = rest
+        .strip_prefix("\r\n")
+        .or_else(|| rest.strip_prefix('\n'))?;
+    let mut block = Vec::new();
+    let mut at = 0;
+    for line in rest.split_inclusive('\n') {
+        at += line.len();
+        if line.trim_end() == "---" {
+            return Some((block, &rest[at..]));
+        }
+        block.push(line.trim_end());
+    }
+    None
+}
+
 /// A top-level key's value in YAML: plain, quoted, or a `|` or `>` block, over as many lines as it takes.
 fn scalar(block: &[&str], key: &str) -> Option<String> {
     let at = block.iter().position(|line| {

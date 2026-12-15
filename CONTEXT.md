@@ -1,6 +1,6 @@
 # Patchbay
 
-One place for your MCP servers and agent skills, shared with your team
+One place for your MCP servers, agent skills, agent definitions and instructions, shared with your team
 
 The words this project uses. Code, messages and docs use these terms; each entry lists the words to avoid.
 
@@ -62,5 +62,22 @@ or a folder.
 **Store**: `~/.agents/skills`, where every installed skill is kept, shared with the `skills` CLI; a client's skills
 folder links to it.
 
-**Lock**: `~/.agents/.skill-lock.json`, the `skills` CLI's record of each skill's source and hash, which Patchbay
+**Lock**: `~/.agents/.skill-lock.json`, or a project's `skills-lock.json`, the `skills` CLI's record of each skill's source and hash, which Patchbay
 writes too. A skill no lock records is the person's own.
+
+**Finding**: something in a skill's files that the audit says to read before an agent does, with its file and line.
+It warns; it refuses nothing.
+_Avoid_: vulnerability, threat
+
+**Agent definition**: one Markdown file (frontmatter `name` and `description`, then a prompt) that a client hands work
+to, kept from a source and written where each client reads it. Not a client, and not an agent in the sense of a running
+session.
+_Avoid_: subagent, persona
+
+**Instruction**: one Markdown file of standing advice every session reads, kept from a source and written as a file
+where a client takes a folder of them and as a marked block where it takes one `AGENTS.md`.
+_Avoid_: rule, prompt, memory
+
+**Definitions lock**: `~/.config/patchbay/definitions-lock.json`, Patchbay's own record of each agent definition and
+instruction: its source, commit, hash and what it wrote where. Unlike skills there's no CLI to share it with. What no
+lock records is the person's own.

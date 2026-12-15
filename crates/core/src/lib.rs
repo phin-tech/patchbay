@@ -4,6 +4,7 @@
 pub mod clients;
 pub mod crash;
 pub mod database;
+pub mod definitions;
 mod files;
 pub mod form;
 mod home;

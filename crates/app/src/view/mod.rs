@@ -1,4 +1,4 @@
-//! The main window, in Typecase's shell: a sidebar of places (Patch Bay, Servers, Clients, Skills) on the window's
+//! The main window, in Typecase's shell: a sidebar of places (Patch Bay, Servers, Clients, Skills, Agents, Instructions) on the window's
 //! colour, then the patch bay, or a panel listing what's in the place chosen and a panel with the one chosen. The
 //! cards over the window (the palette and Keys) are Typecase's.
 
@@ -15,6 +15,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use patchbay_core::clients::{Choice, Choices, Client, Entry, Layout};
+use patchbay_core::definitions::Kind;
 use patchbay_core::paste::Pasted;
 use patchbay_gateway::{SecretNeeded, ServerStatus, Status, ToolStatus};
 use rust_i18n::t;
@@ -32,6 +33,7 @@ use query::Query;
 use servers::ServerAction;
 
 mod clients;
+mod definitions;
 #[cfg(test)]
 use clients::Given;
 mod editor;
@@ -45,6 +47,7 @@ mod skills;
 mod teams;
 mod tour;
 
+pub(crate) use definitions::definition_folders;
 pub use editor::Editing;
 use editor::Editor;
 pub(crate) use skills::skill_folders;
@@ -65,6 +68,8 @@ pub enum Place {
     Servers,
     Clients,
     Skills,
+    Agents,
+    Instructions,
 }
 
 /// An AI client as the window shows it.
@@ -149,6 +154,9 @@ pub struct MainView {
     pub importing: Option<import::Importing>,
     /// The skills on this Mac, the one chosen, and any being added.
     pub skills: skills::SkillsState,
+    /// The agent definitions and the instructions on this Mac, the ones chosen, and any being added.
+    pub agents: definitions::DefinitionsState,
+    pub instructions: definitions::DefinitionsState,
     /// Teams being subscribed to, and the changes teams have waiting to be looked at.
     pub teams: teams::TeamsState,
     /// The manifests' profiles, `default` first.
@@ -212,6 +220,8 @@ impl MainView {
             servers: filter(window, cx),
             clients: filter(window, cx),
             skills: filter(window, cx),
+            agents: filter(window, cx),
+            instructions: filter(window, cx),
         };
         // The list follows what's typed; Return gives the keyboard back to the window and its keys.
         let follow = |field: &Entity<InputState>, window: &mut Window, cx: &mut Context<Self>| {
@@ -229,6 +239,8 @@ impl MainView {
             follow(&filters.servers, window, cx),
             follow(&filters.clients, window, cx),
             follow(&filters.skills, window, cx),
+            follow(&filters.agents, window, cx),
+            follow(&filters.instructions, window, cx),
         ];
         let mut view = Self {
             focus,
@@ -246,6 +258,8 @@ impl MainView {
             exporting: None,
             importing: None,
             skills: skills::SkillsState::default(),
+            agents: definitions::DefinitionsState::default(),
+            instructions: definitions::DefinitionsState::default(),
             teams: teams::TeamsState::default(),
             profiles: Vec::new(),
             profile_servers: BTreeMap::new(),
@@ -325,6 +339,7 @@ impl MainView {
         }
         self.sync_secret_fields(window, cx);
         self.sync_skills(cx);
+        self.sync_all_definitions(cx);
         cx.notify();
     }
 
@@ -361,6 +376,8 @@ impl MainView {
             "view.servers" => self.show(Place::Servers, cx),
             "view.clients" => self.show(Place::Clients, cx),
             "view.skills" => self.show(Place::Skills, cx),
+            "view.agents" => self.show(Place::Agents, cx),
+            "view.instructions" => self.show(Place::Instructions, cx),
             "view.filter" => self.focus_filter(window, cx),
             "skills.take-over" => self.take_over_skills(skills::Which::Chosen, window, cx),
             "skills.take-over-all" => self.take_over_skills(skills::Which::Every, window, cx),
@@ -374,6 +391,30 @@ impl MainView {
             "skills.update" => self.update_skills(None, window, cx),
             "skills.update-chosen" => self.update_chosen_skill(window, cx),
             "skills.remove" => self.remove_chosen_skill(window, cx),
+            "agents.add" => self.start_adding_definitions(Kind::Agent, window, cx),
+            "agents.check" => self.check_definitions(
+                Kind::Agent,
+                Vec::new(),
+                patchbay_core::definitions::Checking::Report,
+                window,
+                cx,
+            ),
+            "agents.update" => self.update_definitions(Kind::Agent, None, window, cx),
+            "agents.update-chosen" => self.update_chosen_definition(Kind::Agent, window, cx),
+            "agents.remove" => self.remove_chosen_definition(Kind::Agent, window, cx),
+            "instructions.add" => self.start_adding_definitions(Kind::Instruction, window, cx),
+            "instructions.check" => self.check_definitions(
+                Kind::Instruction,
+                Vec::new(),
+                patchbay_core::definitions::Checking::Report,
+                window,
+                cx,
+            ),
+            "instructions.update" => self.update_definitions(Kind::Instruction, None, window, cx),
+            "instructions.update-chosen" => {
+                self.update_chosen_definition(Kind::Instruction, window, cx)
+            }
+            "instructions.remove" => self.remove_chosen_definition(Kind::Instruction, window, cx),
             "app.palette" => self.open_palette(window, cx),
             "app.keys" => self.open_keys(window, cx),
             "app.tour" => self.begin_tour(window, cx),
@@ -531,6 +572,18 @@ impl MainView {
                             t!("Skills").into_owned(),
                             self.skills.list.len(),
                             cx,
+                        ))
+                        .child(place(
+                            Place::Agents,
+                            t!("Agents").into_owned(),
+                            self.agents.list.len(),
+                            cx,
+                        ))
+                        .child(place(
+                            Place::Instructions,
+                            t!("Instructions").into_owned(),
+                            self.instructions.list.len(),
+                            cx,
                         )),
                 ),
             )
@@ -622,6 +675,8 @@ struct Filters {
     servers: Entity<InputState>,
     clients: Entity<InputState>,
     skills: Entity<InputState>,
+    agents: Entity<InputState>,
+    instructions: Entity<InputState>,
 }
 
 impl MainView {
@@ -632,6 +687,8 @@ impl MainView {
             Place::Servers => Some(&self.filters.servers),
             Place::Clients => Some(&self.filters.clients),
             Place::Skills => Some(&self.filters.skills),
+            Place::Agents => Some(&self.filters.agents),
+            Place::Instructions => Some(&self.filters.instructions),
         }
     }
 
@@ -686,10 +743,22 @@ impl Render for MainView {
                     .child(self.patch_bay(window, cx))
                     .tour_target("rack"),
             ),
-            Place::Servers | Place::Clients | Place::Skills => {
+            Place::Servers
+            | Place::Clients
+            | Place::Skills
+            | Place::Agents
+            | Place::Instructions => {
                 let (list, detail) = match shown {
                     Place::Clients => (self.client_list(cx), self.client_detail(cx)),
                     Place::Skills => (self.skill_list(cx), self.skill_detail(cx)),
+                    Place::Agents => (
+                        self.definition_list(Kind::Agent, cx),
+                        self.definition_detail(Kind::Agent, cx),
+                    ),
+                    Place::Instructions => (
+                        self.definition_list(Kind::Instruction, cx),
+                        self.definition_detail(Kind::Instruction, cx),
+                    ),
                     _ => (self.server_list(cx), self.server_detail(cx)),
                 };
                 columns

@@ -1,0 +1,23 @@
+---
+source: crates/core/src/skills/tests.rs
+expression: "lock.replace(&format!(\"file://{}\", repo.display()), \"<repo>\")"
+---
+{
+  "skills": {
+    "plan": {
+      "computedHash": "ded26c6a028c8a6325e9ead263f7d6280762285ee373354af5046316530ed776",
+      "skillPath": "skills/plan/SKILL.md",
+      "source": "<repo>",
+      "sourceType": "git",
+      "sourceUrl": "<repo>"
+    },
+    "review": {
+      "computedHash": "edad6d062bbb6582331b212da954dfab7af769e2c1cfaf6aea71740cec200f15",
+      "skillPath": "skills/review/SKILL.md",
+      "source": "<repo>",
+      "sourceType": "git",
+      "sourceUrl": "<repo>"
+    }
+  },
+  "version": 2
+}

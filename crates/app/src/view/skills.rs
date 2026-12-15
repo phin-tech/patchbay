@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use gpui_kit::component::checkbox::Checkbox;
 use patchbay_core::skills::{
-    self, Change, Checking, Folders, Keeper, Preview, Reach, Request, Skill, SkillsError, Source,
-    Update, clients_with_skills,
+    self, Change, Checking, Finding, Folders, Keeper, Preview, Reach, Request, Severity, Skill,
+    SkillsError, Source, Update, clients_with_skills,
 };
 
 use super::*;
@@ -39,6 +39,8 @@ pub enum Step {
         preview: Box<Preview>,
         request: Request,
         chosen: BTreeSet<String>,
+        /// What a look through each skill turned up, by name.
+        findings: BTreeMap<String, Vec<Finding>>,
     },
     Failed(String),
 }
@@ -50,6 +52,8 @@ pub struct SkillsState {
     /// The chosen skill, by folder.
     pub chosen: Option<String>,
     pub adding: Option<Adding>,
+    /// What a look through the chosen skill turned up, read when it's chosen rather than at every frame.
+    pub findings: Vec<Finding>,
     /// Skills whose sources have changed, by lock name.
     pub updates: BTreeMap<String, Update>,
     pub checking: bool,
@@ -78,13 +82,23 @@ impl MainView {
         {
             state.chosen = state.list.first().map(|skill| skill.folder.clone());
         }
+        self.audit_chosen();
         cx.notify();
     }
 
     fn choose_skill(&mut self, folder: String, cx: &mut Context<Self>) {
         self.skills.chosen = Some(folder);
         self.skills.adding = None;
+        self.audit_chosen();
         cx.notify();
+    }
+
+    fn audit_chosen(&mut self) {
+        self.skills.findings = self
+            .chosen_skill()
+            .and_then(|skill| skill.path.as_ref()?.parent())
+            .and_then(|folder| skills::audit::scan(folder).ok())
+            .unwrap_or_default();
     }
 
     /// Shows a field for a source in place of the chosen skill.
@@ -130,6 +144,12 @@ impl MainView {
         let read = Request::parse_line(&text)
             .map_err(|error| error.to_string())
             .and_then(|request| {
+                if request.project {
+                    return Err(t!(
+                        "To install into a project, run patchbay skills add --project in its folder"
+                    )
+                    .into_owned());
+                }
                 let source =
                     Source::parse(&request.source, &home).map_err(|error| error.to_string())?;
                 Ok((request, source))
@@ -143,7 +163,15 @@ impl MainView {
             }
         };
         adding.state = Step::Fetching(source.lock_source());
-        let fetching = cx.background_spawn(async move { Preview::fetch(source) });
+        let fetching = cx.background_spawn(async move {
+            let preview = Preview::fetch(source)?;
+            let findings = preview
+                .found
+                .iter()
+                .map(|found| Ok((found.name.clone(), preview.audit(found)?)))
+                .collect::<Result<BTreeMap<_, _>, SkillsError>>()?;
+            Ok::<_, SkillsError>((preview, findings))
+        });
         adding._task = Some(cx.spawn_in(window, async move |this, cx| {
             let fetched = fetching.await;
             let _ = this.update(cx, |this, cx| {
@@ -151,7 +179,7 @@ impl MainView {
                     return;
                 };
                 adding.state = match fetched {
-                    Ok(preview) => {
+                    Ok((preview, findings)) => {
                         // What the line names is ticked, or the only skill there is.
                         let chosen: BTreeSet<String> = match preview.choose(&request.skills) {
                             Ok(chosen) if !chosen.is_empty() => {
@@ -168,6 +196,7 @@ impl MainView {
                             preview: Box::new(preview),
                             request,
                             chosen,
+                            findings,
                         }
                     }
                     Err(error) => Step::Failed(error.to_string()),
@@ -214,6 +243,7 @@ impl MainView {
                     preview,
                     request,
                     chosen,
+                    ..
                 },
             ..
         }) = &self.skills.adding
@@ -697,8 +727,18 @@ impl MainView {
                 cx,
             ))
             .child(field(t!("Clients"), self.skill_clients(skill, cx), cx))
+            .when(!self.skills.findings.is_empty(), |this| {
+                this.child(field(
+                    t!("To read first"),
+                    findings(&self.skills.findings, cx),
+                    cx,
+                ))
+            })
             .when_some(update, |this, update| {
                 this.child(field(t!("Changes"), changes(&update.changes, cx), cx))
+                    .when(!update.findings.is_empty(), |this| {
+                        this.child(field(t!("New to read"), findings(&update.findings, cx), cx))
+                    })
             });
         v_flex()
             .size_full()
@@ -795,7 +835,10 @@ impl MainView {
                 .text_color(cx.theme().danger)
                 .child(error.clone()),
             Step::Found {
-                preview, chosen, ..
+                preview,
+                chosen,
+                findings: found_by_skill,
+                ..
             } => v_flex().gap_2().children(preview.found.iter().map(|found| {
                 let name = found.name.clone();
                 v_flex()
@@ -809,6 +852,12 @@ impl MainView {
                             })),
                     )
                     .child(div().pl_6().child(hint(found.description.clone(), cx)))
+                    .when_some(
+                        found_by_skill
+                            .get(&found.name)
+                            .filter(|found| !found.is_empty()),
+                        |this, found| this.child(div().pl_6().child(findings(found, cx))),
+                    )
             })),
         };
         let body = v_flex()
@@ -843,6 +892,33 @@ impl MainView {
             )
             .into_any_element()
     }
+}
+
+/// What a look through a skill turned up: what it means, where, and the line itself.
+pub(super) fn findings(findings: &[Finding], cx: &App) -> Div {
+    v_flex().gap_2().children(findings.iter().map(|finding| {
+        let colour = match finding.rule.severity() {
+            Severity::High => cx.theme().danger,
+            Severity::Medium => cx.theme().warning,
+        };
+        v_flex()
+            .gap_0p5()
+            .child(
+                h_flex()
+                    .gap_2()
+                    .flex_wrap()
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(colour)
+                            .child(t!(finding.rule.says()).into_owned()),
+                    )
+                    .child(shell::code_chip(finding.place(), cx)),
+            )
+            .when(!finding.excerpt.is_empty(), |this| {
+                this.child(hint(finding.excerpt.clone(), cx))
+            })
+    }))
 }
 
 /// A skill's changed files, one a line.

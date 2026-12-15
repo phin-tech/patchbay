@@ -83,6 +83,14 @@ servers = ["github", "sentry", "linear"]
 [skills]
 sources = ["https://github.com/phin-tech/skills"]
 install = ["pi-cold-review", "pi-handoff"]
+
+[agents]                             # the same two keys: agent definitions in agents/<name>.md
+sources = ["."]
+install = ["reviewer"]
+
+[instructions]                       # instructions in rules/<name>.md
+sources = ["."]
+install = ["style"]
 ```
 
 - **Transport** is implied: `command` is stdio, `url` is streamable HTTP. Old SSE servers get `transport = "sse"`.
@@ -241,8 +249,40 @@ see what Patchbay installed. (This replaces an earlier plan for a store and lock
 - **Skills no lock records are left alone**: a folder or link of the person's own, in the store or a client's folder,
   is shown as "Your own" and never replaced or removed. Installing over one is refused, and a client whose folder
   already has one of that name is skipped and said so.
-- **Not yet**: project (not global) installs, and the CLI's
+- **Audit** (`skills/audit.rs`) reads every file an install would copy for known dangerous shapes and reports them
+  with the file and line. It warns where a skill is looked at and never refuses one: a line scanner can't tell a
+  threat from a skill that documents it.
+- **Projects** (`patchbay skills … --project`): `.agents/skills` in the project, a link in `.claude/skills`, and the
+  CLI's `skills-lock.json` (version 2), written as it writes it. The command line only.
+- **Not yet**: project installs in the app, and the CLI's
   `well-known` and download sources.
+
+## Agent definitions and instructions
+
+`crates/core/src/definitions/` keeps these two kinds of file from git as skills are kept, with a lock of Patchbay's own
+(`~/.config/patchbay/definitions-lock.json`) since no CLI defines one. `docs/agents-and-instructions.md` says where each
+goes.
+
+- **Sources, discovery and fetching** are the skills': `Source::parse`, `fetch::fetch`, `remote_head`. Agents are looked
+  for in `agents/`, `.claude/agents/`, `.github/agents/` and the other clients' agents folders, instructions in
+  `instructions/`, `rules/`, `.claude/rules/` and `.github/instructions/`. A link in someone's repository that leaves
+  it is not followed. An agent needs a `name` and a `description`, or no client would list it.
+- **Writing** goes to each client found on this Mac (Claude Code if none is). Claude Code gets the file as it is, so its
+  `tools` and `model` survive; Codex gets TOML, Gemini CLI and opencode the three fields that carry between clients.
+  VS Code and Cursor already read Claude Code's agents folder, so they get none of their own and would otherwise list
+  each twice. A client with one prose file gets a `<!-- patchbay:begin name -->` block, with the file backed up once
+  beside it first.
+- **The lock** records for each the source, commit, the source file's hash and, for each place written, the hash of what
+  was written. That is how an edit is told from an update: a file whose hash differs from what was written was edited,
+  and is reported and left. An install over a file no lock records is refused whole, before anything is written.
+- **Updating** skips the fetch when `git ls-remote` shows the commit the lock holds, lists what changed with its
+  findings, and applies only what was listed, by hash.
+- **Audit** is the skills' scanner over the file.
+- **Teams** list them under `[agents]` and `[instructions]` as they list skills; a subscribe or update installs the
+  names added, and leaves a file of the person's own.
+  Cursor gets instructions as `~/.cursor/rules/<name>.mdc` (`alwaysApply`), and Antigravity agents in
+  `~/.gemini/config/agents/`; it reads Gemini CLI's `GEMINI.md`, so it has no block of its own.
+- **Not yet**: project installs.
 
 ## The app
 

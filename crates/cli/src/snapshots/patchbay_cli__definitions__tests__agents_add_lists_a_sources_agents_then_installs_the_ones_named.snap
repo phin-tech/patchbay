@@ -1,0 +1,17 @@
+---
+source: crates/cli/src/definitions.rs
+expression: said
+---
+Fetching <repo>…
+<repo> has 2 agents:
+  planner                  Helps with planner
+  reviewer                 Helps with reviewer
+Choose with --name <name>, or --name '*' for every one.
+Fetching <repo>…
+Installed reviewer:
+  ~/.claude/agents/reviewer.md
+  ~/.codex/agents/reviewer.toml
+  reviewer                     <repo>
+Every agent is up to date.
+Removed reviewer from 2 places.
+No agents yet: `patchbay agents add <owner/repo>` adds some.

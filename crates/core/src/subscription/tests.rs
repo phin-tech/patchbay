@@ -2,8 +2,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::{
-    Asked, How, Part, Subscriptions, TeamSkills, accept, at_commit, check, install_skills, report,
-    subscribe,
+    Asked, How, Part, Subscriptions, TeamSkills, accept, at_commit, check, install_definitions,
+    install_skills, report, subscribe,
 };
 use crate::Home;
 use crate::manifest::{Scope, resolve};
@@ -532,6 +532,7 @@ fn the_skills_a_team_installs_come_from_its_own_repository_and_yours_are_left_al
                 "missing".to_string(),
                 "none of the team's skill sources has it".to_string()
             )],
+            findings: Vec::new(),
         }
     );
     assert!(folders.store().join("team-review/SKILL.md").is_file());
@@ -545,5 +546,58 @@ fn the_skills_a_team_installs_come_from_its_own_repository_and_yours_are_left_al
     );
     let entry = Lock::read(folders.lock()).get("team-review").unwrap();
     assert_eq!(entry.source_url, url);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn the_agents_and_instructions_a_team_installs_come_from_its_own_repository_and_yours_are_left_alone()
+ {
+    use crate::definitions::{self, Kind};
+    let root = scratch("definitions");
+    let text = format!(
+        "{TEAM}\n[agents]\nsources = [\".\"]\ninstall = [\"reviewer\", \"mine\", \"missing\"]\n\n[instructions]\nsources = [\".\"]\ninstall = [\"style\"]\n"
+    );
+    let (repo, url) = team_repo(&root, &text);
+    std::fs::create_dir_all(repo.join("agents")).unwrap();
+    std::fs::create_dir_all(repo.join("rules")).unwrap();
+    for name in ["reviewer", "mine"] {
+        std::fs::write(
+            repo.join(format!("agents/{name}.md")),
+            format!("---\nname: {name}\ndescription: The team's {name}.\n---\nDo it well.\n"),
+        )
+        .unwrap();
+    }
+    std::fs::write(repo.join("rules/style.md"), "Plain sentences.\n").unwrap();
+    commit(&repo, &text, "Agents");
+    let client_home = root.join("client-home");
+    std::fs::create_dir_all(client_home.join(".claude/agents")).unwrap();
+    std::fs::write(client_home.join(".claude/agents/mine.md"), "my own").unwrap();
+    let folders = definitions::Folders::new(&client_home);
+
+    let home = Home::new(root.join("home"));
+    let pending = subscribe(&home, &url, Asked::default()).unwrap();
+    let agents: Vec<_> = pending
+        .changes
+        .iter()
+        .filter(|change| change.part == Part::Agent)
+        .map(|change| change.name.as_str())
+        .collect();
+    assert_eq!(agents, ["mine", "missing", "reviewer"]);
+    accept(&home, &pending).unwrap();
+    let done = install_definitions(&folders, &pending, &Stamp::from("2026-12-15T00:00:00.000Z"));
+    assert_eq!(
+        done.installed,
+        [
+            (Kind::Agent, "reviewer".to_string()),
+            (Kind::Instruction, "style".to_string())
+        ]
+    );
+    assert_eq!(done.own, [(Kind::Agent, "mine".to_string())]);
+    assert_eq!(done.failed.len(), 1);
+    assert_eq!(
+        std::fs::read_to_string(client_home.join(".claude/agents/mine.md")).unwrap(),
+        "my own"
+    );
+    assert!(client_home.join(".claude/rules/style.md").is_file());
     let _ = std::fs::remove_dir_all(&root);
 }
