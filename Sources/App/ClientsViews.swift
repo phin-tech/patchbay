@@ -219,7 +219,7 @@ private struct ClientDetailView: View {
                             }
                             .pickerStyle(.segmented)
 
-                            Text(layoutDescription(client.layout))
+                            Text(layoutDescriptionAttributed(client.layout))
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(.secondary)
                         }
@@ -318,8 +318,8 @@ private struct ClientDetailView: View {
         }
     }
 
-    private func layoutDescription(_ layout: ClientLayoutMode) -> String {
-        switch layout {
+    private func layoutDescriptionAttributed(_ layout: ClientLayoutMode) -> AttributedString {
+        let raw = switch layout {
         case .oneEntry:
             "Writes one `patchbay` entry exposing every enabled tool under its server namespace."
         case .perServer:
@@ -327,6 +327,7 @@ private struct ClientDetailView: View {
         case .compact:
             "Writes one `patchbay` entry with `search_tools`, `describe_tool`, and `call_tool`."
         }
+        return (try? AttributedString(markdown: raw)) ?? AttributedString(raw.replacingOccurrences(of: "`", with: ""))
     }
 }
 

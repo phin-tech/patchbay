@@ -8,11 +8,26 @@ struct RootView: View {
     @Bindable var model: AppModel
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $model.columnVisibility) {
-            SidebarColumn(model: model)
-                .navigationSplitViewColumnWidth(min: 176, ideal: 204, max: 260)
-        } detail: {
-            WorkspaceColumn(model: model)
+        Group {
+            if Driver.isDriving {
+                HSplitView {
+                    if model.columnVisibility != .detailOnly {
+                        SidebarColumn(model: model)
+                            .frame(width: 204)
+                            .frame(maxHeight: .infinity)
+                            .background(Color(nsColor: .windowBackgroundColor))
+                    }
+                    WorkspaceColumn(model: model)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            } else {
+                NavigationSplitView(columnVisibility: $model.columnVisibility) {
+                    SidebarColumn(model: model)
+                        .navigationSplitViewColumnWidth(min: 176, ideal: 204, max: 260)
+                } detail: {
+                    WorkspaceColumn(model: model)
+                }
+            }
         }
         .navigationTitle(model.place.title)
         .toolbar {
@@ -30,6 +45,7 @@ struct RootView: View {
         .overlay(alignment: .bottom) {
             ToastBanner(model: model)
         }
+        .dynamicTypeSize(scaledDynamicTypeSize(for: model.settings?.textScale ?? 1.0))
         .overlay(alignment: .bottomTrailing) {
             TourOverlay(model: model)
         }
@@ -208,8 +224,22 @@ struct SidebarColumn: View {
     @Bindable var model: AppModel
 
     var body: some View {
+        Group {
+            if Driver.isDriving {
+                sidebarList
+                    .listStyle(.inset)
+                    .scrollContentBackground(.hidden)
+                    .background(Color(nsColor: .windowBackgroundColor))
+            } else {
+                sidebarList
+                    .listStyle(.sidebar)
+            }
+        }
+    }
+
+    private var sidebarList: some View {
         let showRack = model.settings?.patchBay ?? true
-        List(selection: $model.place) {
+        return List(selection: $model.place) {
             Section("Gateway") {
                 ForEach([Place.patchBay, .servers, .clients].filter { $0 != .patchBay || showRack }) { place in
                     SidebarRow(place: place, badge: model.attentionBadge(for: place))
@@ -221,7 +251,6 @@ struct SidebarColumn: View {
                 }
             }
         }
-        .listStyle(.sidebar)
     }
 }
 
@@ -290,20 +319,39 @@ enum LibraryPlaceKind: String {
     case instructions
 }
 
+private func scaledDynamicTypeSize(for scale: Float) -> DynamicTypeSize {
+    switch scale {
+    case ..<0.90: .small
+    case 0.90..<1.05: .medium
+    case 1.05..<1.20: .large
+    case 1.20..<1.40: .xLarge
+    default: .xxLarge
+    }
+}
+
 private struct ToastBanner: View {
     let model: AppModel
 
     var body: some View {
         if let toast = model.activeToast {
-            Text(toast)
-                .font(.system(size: 12, weight: .medium))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .background(.regularMaterial, in: .capsule)
-                .overlay(Capsule().stroke(.separator, lineWidth: 0.5))
-                .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
-                .padding(.bottom, 14)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+            HStack(spacing: 10) {
+                Text(toast.message)
+                    .font(.system(size: 12, weight: .medium))
+                if let undoTitle = toast.undoTitle {
+                    Button(undoTitle) {
+                        model.triggerToastUndo()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(.regularMaterial, in: .capsule)
+            .overlay(Capsule().stroke(.separator, lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+            .padding(.bottom, 14)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
 }

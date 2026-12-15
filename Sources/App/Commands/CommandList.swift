@@ -60,9 +60,29 @@ enum AppCommands {
 
     static let edit: [AppCommand] = [
         AppCommand(
+            id: "edit.undo",
+            name: "Undo",
+            place: MenuPlace(spot: .edit, section: 0),
+            key: CommandKey("z"),
+            keywords: ["revert", "back"],
+            isEnabled: { $0.model.undoManager.canUndo }
+        ) { context in
+            context.model.undoManager.undo()
+        },
+        AppCommand(
+            id: "edit.redo",
+            name: "Redo",
+            place: MenuPlace(spot: .edit, section: 0),
+            key: CommandKey("z", [.command, .shift]),
+            keywords: ["again", "forward"],
+            isEnabled: { $0.model.undoManager.canRedo }
+        ) { context in
+            context.model.undoManager.redo()
+        },
+        AppCommand(
             id: "view.filter",
             name: "Filter",
-            place: MenuPlace(spot: .edit),
+            place: MenuPlace(spot: .edit, section: 1),
             key: CommandKey("f"),
             keywords: ["search", "find", "query"],
             windowBound: true,

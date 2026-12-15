@@ -38,6 +38,7 @@ enum RackPalette {
         let panelBorder: Color
         let specularEdge: Color
         let cavity: Color
+        let cavityHeading: Color
         let rail: Color
         let printPrimary: Color
         let printSecondary: Color
@@ -56,6 +57,7 @@ enum RackPalette {
                 panelBorder: Color.black.opacity(0.65),
                 specularEdge: Color.white.opacity(0.15),
                 cavity: Color(red: 0x0E / 255.0, green: 0x0F / 255.0, blue: 0x12 / 255.0),
+                cavityHeading: Color(red: 0xA8 / 255.0, green: 0xAE / 255.0, blue: 0xB8 / 255.0),
                 rail: Color(red: 0x1B / 255.0, green: 0x1D / 255.0, blue: 0x21 / 255.0),
                 printPrimary: Color(red: 0xE6 / 255.0, green: 0xE8 / 255.0, blue: 0xEC / 255.0),
                 printSecondary: Color(red: 0xA0 / 255.0, green: 0xA6 / 255.0, blue: 0xB0 / 255.0),
@@ -72,6 +74,7 @@ enum RackPalette {
                 panelBorder: Color.black.opacity(0.22),
                 specularEdge: Color.white.opacity(0.75),
                 cavity: Color(red: 0x1A / 255.0, green: 0x1C / 255.0, blue: 0x1F / 255.0),
+                cavityHeading: Color(red: 0xB8 / 255.0, green: 0xBE / 255.0, blue: 0xC8 / 255.0),
                 rail: Color(red: 0x32 / 255.0, green: 0x35 / 255.0, blue: 0x3B / 255.0),
                 printPrimary: Color(red: 0x1C / 255.0, green: 0x1E / 255.0, blue: 0x22 / 255.0),
                 printSecondary: Color(red: 0x49 / 255.0, green: 0x4E / 255.0, blue: 0x57 / 255.0),

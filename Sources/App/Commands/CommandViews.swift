@@ -9,7 +9,14 @@ struct AppCommandMenus: Commands {
         SidebarCommands()
         CommandGroup(after: .appSettings) { CommandMenuContent(spot: .app, model: model) }
         CommandGroup(replacing: .newItem) { CommandMenuContent(spot: .file, model: model) }
-        CommandGroup(after: .textEditing) { CommandMenuContent(spot: .edit, model: model) }
+        CommandGroup(replacing: .undoRedo) {
+            let section0 = AppCommands.edit.filter { $0.place.section == 0 }
+            ForEach(section0) { CommandItem(command: $0, context: CommandContext(model: model)) }
+        }
+        CommandGroup(after: .textEditing) {
+            let section1 = AppCommands.edit.filter { $0.place.section > 0 }
+            ForEach(section1) { CommandItem(command: $0, context: CommandContext(model: model)) }
+        }
         CommandGroup(after: .toolbar) { CommandMenuContent(spot: .viewTop, model: model) }
         CommandGroup(after: .sidebar) {
             CommandMenuContent(spot: .view, model: model)

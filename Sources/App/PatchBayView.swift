@@ -36,7 +36,7 @@ final class PatchBayModel {
 
         var moving = false
         for cable in snap.cables {
-            guard let from = jackCenters["client:\(cable.clientSlug)"],
+            guard let from = sourceJackCenter(for: cable),
                   let to = targetJackCenter(for: cable)
             else { continue }
 
@@ -81,6 +81,17 @@ final class PatchBayModel {
         allStill = !anyMoving
     }
 
+    func sourceJackCenter(for cable: RackCableView) -> CGPoint? {
+        switch cable.kind {
+        case .serverPatched:
+            jackCenters["client:\(cable.clientSlug):server:\(cable.targetId)"]
+                ?? jackCenters["client:\(cable.clientSlug)"]
+        case .skillPatched, .skillHardWired:
+            jackCenters["client:\(cable.clientSlug):skill"]
+                ?? jackCenters["client:\(cable.clientSlug)"]
+        }
+    }
+
     func targetJackCenter(for cable: RackCableView) -> CGPoint? {
         switch cable.kind {
         case .serverPatched:
@@ -90,22 +101,42 @@ final class PatchBayModel {
         }
     }
 
-    func toggleServerCable(clientSlug: String, serverName: String, app: AppModel) async {
+    func toggleServerCable(clientSlug: String, serverName: String, app: AppModel, registerUndo: Bool = true) async {
         do {
-            _ = try await app.engine.toggleServerCable(clientSlug: clientSlug, serverName: serverName)
+            let patched = try await app.engine.toggleServerCable(clientSlug: clientSlug, serverName: serverName)
             await reload(using: app)
             await app.clients.reload(using: app)
             await app.refreshOverview()
+            if registerUndo {
+                let undoAction: @MainActor () async -> Void = {
+                    await self.toggleServerCable(clientSlug: clientSlug, serverName: serverName, app: app, registerUndo: false)
+                }
+                let redoAction: @MainActor () async -> Void = {
+                    await self.toggleServerCable(clientSlug: clientSlug, serverName: serverName, app: app, registerUndo: false)
+                }
+                app.registerUndo(patched ? "Patch \(serverName)" : "Unplug \(serverName)", undo: undoAction, redo: redoAction)
+                app.showToast(patched ? "Patched \(serverName)" : "Unplugged \(serverName)", undoTitle: "Undo", undo: undoAction)
+            }
         } catch {
             self.error = error.localizedDescription
         }
     }
 
-    func toggleSkillCable(clientSlug: String, skillFolder: String, app: AppModel) async {
+    func toggleSkillCable(clientSlug: String, skillFolder: String, app: AppModel, registerUndo: Bool = true) async {
         do {
-            _ = try await app.engine.toggleSkillCable(clientSlug: clientSlug, skillFolder: skillFolder)
+            let linked = try await app.engine.toggleSkillCable(clientSlug: clientSlug, skillFolder: skillFolder)
             await reload(using: app)
             await app.library.reload(using: app)
+            if registerUndo {
+                let undoAction: @MainActor () async -> Void = {
+                    await self.toggleSkillCable(clientSlug: clientSlug, skillFolder: skillFolder, app: app, registerUndo: false)
+                }
+                let redoAction: @MainActor () async -> Void = {
+                    await self.toggleSkillCable(clientSlug: clientSlug, skillFolder: skillFolder, app: app, registerUndo: false)
+                }
+                app.registerUndo(linked ? "Patch \(skillFolder)" : "Unplug \(skillFolder)", undo: undoAction, redo: redoAction)
+                app.showToast(linked ? "Patched \(skillFolder)" : "Unplugged \(skillFolder)", undoTitle: "Undo", undo: undoAction)
+            }
         } catch {
             self.error = error.localizedDescription
         }
@@ -138,9 +169,9 @@ struct PatchBayView: View {
         let snap = rack.snapshot
 
         ZStack {
-            // Recessed studio rack cavity & vertical side mounting rails.
+            // Recessed studio rack cavity kept below the unified toolbar safe area so Light Mode keeps clean native
+            // toolbar contrast.
             finish.cavity
-                .ignoresSafeArea()
 
             HStack(spacing: 0) {
                 RackRailStrip(finish: finish)
@@ -278,7 +309,7 @@ private struct RackColumnHeading: View {
         Text(title)
             .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
             .tracking(1.1)
-            .foregroundStyle(finish.printSecondary)
+            .foregroundStyle(finish.cavityHeading)
             .padding(.horizontal, 4)
     }
 }
@@ -292,7 +323,7 @@ private struct ClientModuleFaceplate: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 7) {
                     KeycapBadge(label: client.keycap, finish: finish)
                     Text(verbatim: client.name)
@@ -302,6 +333,27 @@ private struct ClientModuleFaceplate: View {
                     Circle()
                         .fill(client.connected ? StatusPalette.running : finish.printSecondary.opacity(0.35))
                         .frame(width: 6, height: 6)
+                    Spacer(minLength: 4)
+                    Toggle(
+                        "Power \(client.name)",
+                        isOn: Binding(
+                            get: { client.connected },
+                            set: { on in
+                                Task {
+                                    if on {
+                                        await model.clients.connect(client.slug, app: model)
+                                    } else {
+                                        await model.clients.disconnect(client.slug, app: model)
+                                    }
+                                    await rack.reload(using: model)
+                                }
+                            }
+                        )
+                    )
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .help(client.connected ? "Disconnect \(client.name)" : "Connect \(client.name)")
                 }
 
                 // Compact 1-stop selector replacing the old 3-button layout stack (`docs/visual-design.md` §5.2).
@@ -333,26 +385,53 @@ private struct ClientModuleFaceplate: View {
                 .fixedSize()
             }
 
-            Spacer(minLength: 6)
-
-            JackPortView(
-                jackId: "client:\(client.slug)",
-                patched: client.connected,
-                leadColor: RackPalette.leadColor(at: client.keycap.utf8.first.map(Int.init) ?? 0),
-                finish: finish
-            )
-            .gesture(
-                DragGesture(coordinateSpace: .named("patchbay-rack"))
-                    .onChanged { value in
-                        rack.draggingFromClient = client.slug
-                        rack.dragLocation = value.location
+            // Per-connection numbered jacks so cables fan out cleanly and every jack toggles its exact pair.
+            VStack(spacing: 2) {
+                if snap.showServers {
+                    ForEach(Array(snap.servers.enumerated()), id: \.element.name) { idx, server in
+                        let patched = client.connectedServers.contains(server.name)
+                        let clientIdx = client.keycap.utf8.first.map(Int.init) ?? 0
+                        JackPortView(
+                            jackId: "client:\(client.slug):server:\(server.name)",
+                            patched: patched,
+                            leadColor: RackPalette.leadColor(at: clientIdx + idx),
+                            finish: finish,
+                            badge: server.keycap
+                        )
+                        .onTapGesture {
+                            Task {
+                                await rack.toggleServerCable(clientSlug: client.slug, serverName: server.name, app: model)
+                            }
+                        }
+                        .help("\(client.name) ↔ \(server.name)")
                     }
-                    .onEnded { value in
-                        rack.draggingFromClient = nil
-                        rack.dragLocation = nil
-                        completeDrag(fromClient: client.slug, dropPoint: value.location)
+                }
+                if snap.showSkills {
+                    let hasSkillCable = snap.cables.contains {
+                        $0.clientSlug == client.slug && ($0.kind == .skillPatched || $0.kind == .skillHardWired)
                     }
-            )
+                    JackPortView(
+                        jackId: "client:\(client.slug):skill",
+                        patched: hasSkillCable,
+                        leadColor: RackPalette.hardWiredLead,
+                        finish: finish,
+                        badge: "S"
+                    )
+                    .gesture(
+                        DragGesture(coordinateSpace: .named("patchbay-rack"))
+                            .onChanged { value in
+                                rack.draggingFromClient = client.slug
+                                rack.dragLocation = value.location
+                            }
+                            .onEnded { value in
+                                rack.draggingFromClient = nil
+                                rack.dragLocation = nil
+                                completeDrag(fromClient: client.slug, dropPoint: value.location)
+                            }
+                    )
+                    .help("Drag to a skill jack to patch or unplug")
+                }
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
@@ -536,33 +615,42 @@ private struct JackPortView: View {
     let patched: Bool
     let leadColor: Color
     let finish: RackPalette.Finish
+    var badge: String? = nil
 
     var body: some View {
-        ZStack {
-            Circle()
-                .fill(finish.jackHousing)
-                .frame(width: 20, height: 20)
-                .overlay(Circle().stroke(finish.panelBorder, lineWidth: 1))
-            Circle()
-                .fill(finish.jackBore)
-                .frame(width: 11, height: 11)
-            if patched {
+        HStack(spacing: 4) {
+            if let badge {
+                Text(verbatim: badge)
+                    .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(finish.printSecondary)
+                    .frame(minWidth: 12, alignment: .trailing)
+            }
+            ZStack {
                 Circle()
-                    .fill(leadColor)
-                    .frame(width: 7, height: 7)
+                    .fill(finish.jackHousing)
+                    .frame(width: 20, height: 20)
+                    .overlay(Circle().stroke(finish.panelBorder, lineWidth: 1))
+                Circle()
+                    .fill(finish.jackBore)
+                    .frame(width: 11, height: 11)
+                if patched {
+                    Circle()
+                        .fill(leadColor)
+                        .frame(width: 7, height: 7)
+                }
             }
+            .frame(width: 28, height: 28)
+            .contentShape(Rectangle())
+            .background(
+                GeometryReader { geo in
+                    let rect = geo.frame(in: .named("patchbay-rack"))
+                    Color.clear.preference(
+                        key: JackCentersKey.self,
+                        value: [jackId: CGPoint(x: rect.midX, y: rect.midY)]
+                    )
+                }
+            )
         }
-        .frame(width: 28, height: 28)
-        .contentShape(Rectangle())
-        .background(
-            GeometryReader { geo in
-                let rect = geo.frame(in: .named("patchbay-rack"))
-                Color.clear.preference(
-                    key: JackCentersKey.self,
-                    value: [jackId: CGPoint(x: rect.midX, y: rect.midY)]
-                )
-            }
-        )
     }
 }
 
@@ -594,7 +682,7 @@ private struct RackCablesOverlay: View {
 
             Canvas { gc, _ in
                 for cable in snap.cables {
-                    guard let from = rack.jackCenters["client:\(cable.clientSlug)"],
+                    guard let from = rack.sourceJackCenter(for: cable),
                           let to = rack.targetJackCenter(for: cable)
                     else { continue }
 
@@ -620,8 +708,11 @@ private struct RackCablesOverlay: View {
                         path.addLine(to: CGPoint(x: CGFloat(last.x), y: CGFloat(last.y)))
                     }
 
+                    let isClientPowered = cable.kind != .serverPatched
+                        || snap.clients.first(where: { $0.slug == cable.clientSlug })?.connected == true
                     let isHighlighted = isCableHighlighted(cable)
-                    let opacity: Double = (rack.hovered == nil || isHighlighted) ? 0.94 : 0.20
+                    let baseOpacity = isClientPowered ? 0.94 : 0.36
+                    let opacity: Double = (rack.hovered == nil || isHighlighted) ? baseOpacity : 0.20
                     let color = cable.kind == .skillHardWired
                         ? RackPalette.hardWiredLead
                         : RackPalette.leadColor(at: Int(cable.colorIndex))
@@ -644,7 +735,8 @@ private struct RackCablesOverlay: View {
                 }
 
                 if let draggingClient = rack.draggingFromClient,
-                   let from = rack.jackCenters["client:\(draggingClient)"],
+                   let from = rack.jackCenters["client:\(draggingClient):skill"]
+                        ?? rack.jackCenters["client:\(draggingClient)"],
                    let to = rack.dragLocation
                 {
                     let pts = settledStrandPoints(

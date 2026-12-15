@@ -515,6 +515,19 @@ impl Core {
         edit::server_toml(&text, &name)
     }
 
+    /// Reads the person's `patchbay.toml` text (for reversible Undo snapshots).
+    pub fn manifest_text(&self) -> String {
+        std::fs::read_to_string(self.home.manifest()).unwrap_or_default()
+    }
+
+    /// Restores the person's `patchbay.toml` to `text` and reloads the gateway (used by Undo).
+    pub fn restore_manifest_text(&self, text: String) -> Result<(), FfiError> {
+        write_atomically(&self.home.manifest(), text.as_bytes())
+            .map_err(|e| FfiError::Other(e.to_string()))?;
+        self.reload_and_start();
+        Ok(())
+    }
+
     /// Lists categories in the loaded service catalog with counts.
     pub fn catalog_categories(&self) -> Vec<CatalogCategoryView> {
         let (catalog, _) = Catalog::load(&self.home);

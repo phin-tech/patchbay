@@ -56,27 +56,45 @@ final class ClientsModel {
         CommandMenus.refresh()
     }
 
-    func connect(_ slug: String, app: AppModel) async {
+    func connect(_ slug: String, app: AppModel, registerUndo: Bool = true) async {
         isWorking = true
         defer { isWorking = false }
         do {
             try await app.engine.connectClient(slug: slug)
             await reload(using: app)
             await app.refreshOverview()
-            app.showToast("Connected \(clientName(slug))")
+            let undoAction: @MainActor () async -> Void = {
+                await self.disconnect(slug, app: app, registerUndo: false)
+            }
+            let redoAction: @MainActor () async -> Void = {
+                await self.connect(slug, app: app, registerUndo: false)
+            }
+            if registerUndo {
+                app.registerUndo("Connect \(clientName(slug))", undo: undoAction, redo: redoAction)
+            }
+            app.showToast("Connected \(clientName(slug))", undoTitle: registerUndo ? "Undo" : nil, undo: registerUndo ? undoAction : nil)
         } catch {
             bannerError = error.localizedDescription
         }
     }
 
-    func disconnect(_ slug: String, app: AppModel) async {
+    func disconnect(_ slug: String, app: AppModel, registerUndo: Bool = true) async {
         isWorking = true
         defer { isWorking = false }
         do {
             try await app.engine.disconnectClient(slug: slug)
             await reload(using: app)
             await app.refreshOverview()
-            app.showToast("Disconnected \(clientName(slug))")
+            let undoAction: @MainActor () async -> Void = {
+                await self.connect(slug, app: app, registerUndo: false)
+            }
+            let redoAction: @MainActor () async -> Void = {
+                await self.disconnect(slug, app: app, registerUndo: false)
+            }
+            if registerUndo {
+                app.registerUndo("Disconnect \(clientName(slug))", undo: undoAction, redo: redoAction)
+            }
+            app.showToast("Disconnected \(clientName(slug))", undoTitle: registerUndo ? "Undo" : nil, undo: registerUndo ? undoAction : nil)
         } catch {
             bannerError = error.localizedDescription
         }
@@ -100,10 +118,21 @@ final class ClientsModel {
         }
     }
 
-    func setLayout(_ slug: String, layout: ClientLayoutMode, app: AppModel) async {
+    func setLayout(_ slug: String, layout: ClientLayoutMode, app: AppModel, registerUndo: Bool = true) async {
+        let previousLayout = clients.first { $0.slug == slug }?.layout ?? .oneEntry
         do {
             try await app.engine.setClientLayout(slug: slug, layout: layout)
             await reload(using: app)
+            if registerUndo && previousLayout != layout {
+                let undoAction: @MainActor () async -> Void = {
+                    await self.setLayout(slug, layout: previousLayout, app: app, registerUndo: false)
+                }
+                let redoAction: @MainActor () async -> Void = {
+                    await self.setLayout(slug, layout: layout, app: app, registerUndo: false)
+                }
+                app.registerUndo("Change \(clientName(slug)) Layout", undo: undoAction, redo: redoAction)
+                app.showToast("Updated \(clientName(slug)) layout", undoTitle: "Undo", undo: undoAction)
+            }
         } catch {
             bannerError = error.localizedDescription
         }

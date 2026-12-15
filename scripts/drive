@@ -25,11 +25,11 @@ export PATCHBAY_APPEARANCE="$appearance"
 export PATCHBAY_STEPS="$steps"
 
 if [[ "${PATCHBAY_FOREGROUND:-}" == 1 ]]; then
-    "$binary" &
+    "$binary" -ApplePersistenceIgnoreState YES -NSQuitAlwaysKeepsWindows NO &
     app=$!
     sleep 2
     open -a "${binary%/Contents/MacOS/*}"
     wait "$app"
 else
-    "$binary"
+    "$binary" -ApplePersistenceIgnoreState YES -NSQuitAlwaysKeepsWindows NO
 fi

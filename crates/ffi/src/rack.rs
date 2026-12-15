@@ -231,18 +231,14 @@ impl Core {
                 }
                 .to_string();
 
-                let connected_servers: Vec<String> = if connected {
-                    profiles
-                        .get(&choice.profile)
-                        .cloned()
-                        .or_else(|| profiles.get("default").cloned())
-                        .unwrap_or_default()
-                        .into_iter()
-                        .filter(|s| enabled_server_names.contains(s))
-                        .collect()
-                } else {
-                    Vec::new()
-                };
+                let connected_servers: Vec<String> = profiles
+                    .get(&choice.profile)
+                    .cloned()
+                    .or_else(|| profiles.get("default").cloned())
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|s| enabled_server_names.contains(s))
+                    .collect();
 
                 for (s_idx, server_name) in connected_servers.iter().enumerate() {
                     cables.push(RackCableView {
@@ -344,7 +340,8 @@ impl Core {
         }
     }
 
-    /// Patches or unplugs a server cable between `client_slug` and `server_name`. Returns `true` if now patched.
+    /// Patches or unplugs a server cable between `client_slug` and `server_name`, preserving the client's
+    /// connected/power state independently (`CONTEXT.md`). Returns `true` if now patched.
     pub fn toggle_server_cable(
         &self,
         client_slug: String,
@@ -357,15 +354,11 @@ impl Core {
         let profiles = self.gateway.profiles();
         let connected = client.connected(&self.client_home);
 
-        let mut servers: Vec<String> = if connected {
-            profiles
-                .get(&choice.profile)
-                .cloned()
-                .or_else(|| profiles.get("default").cloned())
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
+        let mut servers: Vec<String> = profiles
+            .get(&choice.profile)
+            .cloned()
+            .or_else(|| profiles.get("default").cloned())
+            .unwrap_or_default();
 
         let now_patched = if servers.contains(&server_name) {
             servers.retain(|s| s != &server_name);
@@ -374,12 +367,6 @@ impl Core {
             servers.push(server_name);
             true
         };
-
-        if servers.is_empty() {
-            client.disconnect(&self.client_home)?;
-            self.bump_tick();
-            return Ok(false);
-        }
 
         let current = std::fs::read_to_string(self.home.manifest()).unwrap_or_default();
         let updated = edit::set_profile(&current, client.slug(), &servers)?;
@@ -393,7 +380,9 @@ impl Core {
             .save(&self.home)
             .map_err(|e| FfiError::Other(e.to_string()))?;
 
-        self.write_client_entries(client, &choice)?;
+        if connected {
+            self.write_client_entries(client, &choice)?;
+        }
         self.bump_tick();
         Ok(now_patched)
     }
@@ -451,24 +440,25 @@ mod tests {
         let _ = std::fs::remove_dir_all(&folder);
         let core = Core::open_driven(folder.display().to_string(), false).unwrap();
 
-        let patched = core
-            .toggle_server_cable("codex".into(), "github".into())
-            .unwrap();
-        assert!(patched);
-        let snap = core.rack_snapshot();
-        assert!(
-            snap.cables
-                .iter()
-                .any(|c| c.client_slug == "codex" && c.target_id == "github")
-        );
-
         let unpatched = core
             .toggle_server_cable("codex".into(), "github".into())
             .unwrap();
         assert!(!unpatched);
+        let snap = core.rack_snapshot();
+        assert!(
+            !snap
+                .cables
+                .iter()
+                .any(|c| c.client_slug == "codex" && c.target_id == "github")
+        );
+
+        let patched = core
+            .toggle_server_cable("codex".into(), "github".into())
+            .unwrap();
+        assert!(patched);
         let after = core.rack_snapshot();
         assert!(
-            !after
+            after
                 .cables
                 .iter()
                 .any(|c| c.client_slug == "codex" && c.target_id == "github")

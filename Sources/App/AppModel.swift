@@ -62,6 +62,12 @@ enum Place: String, CaseIterable, Hashable, Identifiable {
     }
 }
 
+struct ToastState: Equatable {
+    let id = UUID()
+    let message: String
+    let undoTitle: String?
+}
+
 @MainActor @Observable
 final class AppModel {
     var place: Place = .patchBay
@@ -71,7 +77,7 @@ final class AppModel {
     var filterText = ""
     var filterFocused = false
     var showingKeysSheet = false
-    var activeToast: String?
+    var activeToast: ToastState?
     var crashReportPath: String?
     var error: String?
     var loaded = false
@@ -83,6 +89,10 @@ final class AppModel {
     let library = LibraryModel()
     let rack = PatchBayModel()
     let engine: Engine
+    let undoManager = UndoManager()
+
+    @ObservationIgnored private var toastUndoAction: (@MainActor () async -> Void)?
+    @ObservationIgnored private var watchersStarted = false
 
     /// Hooks set by feature slices so top-level commands and navigation stay decoupled.
     @ObservationIgnored var onReloadSlices: (() async -> Void)?
@@ -127,10 +137,71 @@ final class AppModel {
                 diagnostics: diagnostics,
                 process: ProcessInfo.processInfo.processName
             )
+            let alreadyWelcomed = await engine.wasWelcomed()
+            if !PatchbayEntry.launchedInBackground
+                && overview?.connectedClients == 0
+                && !alreadyWelcomed
+            {
+                await engine.markWelcomed()
+                CommandActions.openWelcomeWindow?()
+            }
+            syncDockPolicy()
         }
         await onReloadSlices?()
         loaded = true
         CommandMenus.refresh()
+        startWatchersIfNeeded()
+    }
+
+    private func startWatchersIfNeeded() {
+        guard !watchersStarted else { return }
+        watchersStarted = true
+
+        Task { @MainActor [weak self] in
+            while let self, !Task.isCancelled {
+                let currentTick = self.overview?.changeTick ?? 0
+                let nextTick = await self.engine.waitForChange(sinceTick: currentTick, timeoutMs: 1500)
+                if nextTick != currentTick {
+                    await self.refreshAllFromTick()
+                }
+            }
+        }
+
+        if !Driver.isDriving {
+            Task { @MainActor [weak self] in
+                while let self, !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(3600))
+                    guard !Task.isCancelled, self.settings?.checkTeams == true else { continue }
+                    let found = (try? await self.engine.checkTeams()) ?? []
+                    if !found.isEmpty {
+                        await self.refreshAllFromTick()
+                    }
+                }
+            }
+        }
+    }
+
+    private func refreshAllFromTick() async {
+        overview = await engine.overview()
+        await servers.reload(using: self)
+        await clients.reload(using: self)
+        await library.reload(using: self)
+        await rack.reload(using: self)
+        CommandMenus.refresh()
+    }
+
+    func syncDockPolicy() {
+        guard !Driver.isDriving else { return }
+        let hideDock = settings?.hideDock ?? false
+        let hasVisibleWindow = NSApp.windows.contains { win in
+            win.isVisible
+                && win.level == .normal
+                && !String(describing: Swift.type(of: win)).contains("StatusBar")
+        }
+        let target: NSApplication.ActivationPolicy = (hideDock && !hasVisibleWindow) ? .accessory : .regular
+        if NSApp.activationPolicy() != target {
+            NSApp.setActivationPolicy(target)
+        }
     }
 
     func reloadAll() async {
@@ -284,6 +355,7 @@ final class AppModel {
             if !saved.patchBay && place == .patchBay {
                 place = .servers
             }
+            syncDockPolicy()
             CommandMenus.refresh()
         } catch {
             self.error = "\(error)"
@@ -303,14 +375,45 @@ final class AppModel {
         }
     }
 
-    func showToast(_ message: String) {
-        activeToast = message
+    func showToast(
+        _ message: String,
+        undoTitle: String? = nil,
+        undo: (@MainActor () async -> Void)? = nil
+    ) {
+        let toast = ToastState(message: message, undoTitle: undoTitle)
+        activeToast = toast
+        toastUndoAction = undo
         Task {
-            try? await Task.sleep(for: .seconds(2.4))
-            if activeToast == message {
+            try? await Task.sleep(for: .seconds(undo != nil ? 4.5 : 2.4))
+            if activeToast?.id == toast.id {
                 activeToast = nil
+                toastUndoAction = nil
             }
         }
+    }
+
+    func triggerToastUndo() {
+        guard let action = toastUndoAction else { return }
+        activeToast = nil
+        toastUndoAction = nil
+        Task { @MainActor in
+            await action()
+        }
+    }
+
+    func registerUndo(
+        _ name: String,
+        undo: @escaping @MainActor () async -> Void,
+        redo: @escaping @MainActor () async -> Void
+    ) {
+        undoManager.setActionName(name)
+        undoManager.registerUndo(withTarget: self) { target in
+            Task { @MainActor in
+                await undo()
+                target.registerUndo(name, undo: redo, redo: undo)
+            }
+        }
+        CommandMenus.refresh()
     }
 
     func startTour() {
@@ -363,5 +466,25 @@ struct Engine: Sendable {
 
     @concurrent func cliState(binary: String, home: String) async -> CliInstallState {
         cliInstallState(binary: binary, home: home)
+    }
+
+    @concurrent func waitForChange(sinceTick: UInt64, timeoutMs: UInt32) async -> UInt64 {
+        core.waitForChange(sinceTick: sinceTick, timeoutMs: timeoutMs)
+    }
+
+    @concurrent func wasWelcomed() async -> Bool {
+        core.wasWelcomed()
+    }
+
+    @concurrent func markWelcomed() async {
+        core.markWelcomed()
+    }
+
+    @concurrent func manifestText() async -> String {
+        core.manifestText()
+    }
+
+    @concurrent func restoreManifestText(_ text: String) async throws {
+        try core.restoreManifestText(text: text)
     }
 }

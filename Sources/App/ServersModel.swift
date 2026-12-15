@@ -99,11 +99,21 @@ final class ServersModel {
         CommandMenus.refresh()
     }
 
-    func setEnabled(_ name: String, enabled: Bool, app: AppModel) async {
+    func setEnabled(_ name: String, enabled: Bool, app: AppModel, registerUndo: Bool = true) async {
         do {
             try await app.engine.setServerEnabled(name: name, enabled: enabled)
             await reload(using: app)
             await app.refreshOverview()
+            if registerUndo {
+                let redoAction: @MainActor () async -> Void = {
+                    await self.setEnabled(name, enabled: enabled, app: app, registerUndo: false)
+                }
+                let undoAction: @MainActor () async -> Void = {
+                    await self.setEnabled(name, enabled: !enabled, app: app, registerUndo: false)
+                }
+                app.registerUndo(enabled ? "Turn On \(name)" : "Turn Off \(name)", undo: undoAction, redo: redoAction)
+                app.showToast(enabled ? "Turned \(name) on" : "Turned \(name) off", undoTitle: "Undo", undo: undoAction)
+            }
         } catch {
             bannerError = error.localizedDescription
         }
@@ -152,11 +162,23 @@ final class ServersModel {
     }
 
     func removeServer(_ name: String, app: AppModel) async {
+        let beforeManifest = await app.engine.manifestText()
         do {
             let msg = try await app.engine.removeServer(name: name)
             await reload(using: app)
             await app.refreshOverview()
-            app.showToast(msg)
+            let undoAction: @MainActor () async -> Void = {
+                try? await app.engine.restoreManifestText(beforeManifest)
+                await self.reload(using: app)
+                await app.refreshOverview()
+            }
+            let redoAction: @MainActor () async -> Void = {
+                _ = try? await app.engine.removeServer(name: name)
+                await self.reload(using: app)
+                await app.refreshOverview()
+            }
+            app.registerUndo("Remove \(name)", undo: undoAction, redo: redoAction)
+            app.showToast(msg, undoTitle: "Undo", undo: undoAction)
         } catch {
             bannerError = error.localizedDescription
         }

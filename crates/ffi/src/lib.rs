@@ -148,6 +148,7 @@ pub struct Core {
     previewed_teams: Mutex<teams::PreviewCache>,
     real: bool,
     tick_rx: Mutex<tokio::sync::watch::Receiver<u64>>,
+    change_notify: Arc<tokio::sync::Notify>,
     extra_tick: AtomicUsize,
 }
 
@@ -357,6 +358,25 @@ impl Core {
         self.overview()
     }
 
+    /// Waits up to `timeout_ms` for `change_tick` to advance beyond `since_tick`, returning the latest tick.
+    pub fn wait_for_change(&self, since_tick: u64, timeout_ms: u32) -> u64 {
+        let current = self.overview().change_tick;
+        if current != since_tick {
+            return current;
+        }
+        let mut rx = self.gateway.subscribe();
+        let notify = Arc::clone(&self.change_notify);
+        let timeout = std::time::Duration::from_millis(u64::from(timeout_ms.clamp(50, 10_000)));
+        self.runtime.block_on(async {
+            tokio::select! {
+                _ = rx.changed() => {}
+                _ = notify.notified() => {}
+                _ = tokio::time::sleep(timeout) => {}
+            }
+        });
+        self.overview().change_tick
+    }
+
     /// Returns the stand-in or user home directory path used for AI client configurations and CLI installation.
     pub fn client_home_path(&self) -> String {
         self.client_home.display().to_string()
@@ -423,12 +443,14 @@ impl Core {
             previewed_teams: Mutex::default(),
             real,
             tick_rx: Mutex::new(tick_rx),
+            change_notify: Arc::new(tokio::sync::Notify::new()),
             extra_tick: AtomicUsize::new(0),
         }
     }
 
     pub(crate) fn bump_tick(&self) {
         self.extra_tick.fetch_add(1, Ordering::Relaxed);
+        self.change_notify.notify_waiters();
     }
 
     pub(crate) fn pending_teams(

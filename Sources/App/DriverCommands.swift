@@ -88,7 +88,7 @@ extension Driver.Probe {
             app: ["About \(app)", "Settings…", "Services", "Hide \(app)", "Hide Others", "Show All", "Quit \(app)"],
             "File": ["Close", "Close All"],
             "Edit": [
-                "Undo", "Redo", "Cut", "Copy", "Paste", "Paste and Match Style", "Delete", "Select All",
+                "Cut", "Copy", "Paste", "Paste and Match Style", "Delete", "Select All",
                 "Writing Tools", "AutoFill", "Start Dictation…", "Emoji & Symbols", "Find", "Spelling and Grammar",
                 "Substitutions", "Transformations", "Speech",
             ],

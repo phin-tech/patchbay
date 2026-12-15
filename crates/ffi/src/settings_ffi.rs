@@ -168,6 +168,21 @@ impl Core {
             .map_err(|e| FfiError::Other(e.to_string()))?;
         Ok(self.client_skill_folders())
     }
+
+    /// Whether the first-launch Welcome window has already been shown or dismissed.
+    pub fn was_welcomed(&self) -> bool {
+        patchbay_core::State::load(&self.home.root().join("state.toml")).welcomed
+    }
+
+    /// Records that the first-launch Welcome window has been shown.
+    pub fn mark_welcomed(&self) {
+        let path = self.home.root().join("state.toml");
+        let mut state = patchbay_core::State::load(&path);
+        if !state.welcomed {
+            state.welcomed = true;
+            let _ = state.save(&path);
+        }
+    }
 }
 
 #[cfg(test)]
