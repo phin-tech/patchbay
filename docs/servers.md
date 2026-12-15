@@ -1,8 +1,16 @@
 # Your servers: patchbay.toml
 
 Patchbay's servers are in one file, `~/.config/patchbay/patchbay.toml`. Add Server
-(⌘N) writes it for you, and **Edit patchbay.toml…** in the Servers menu opens it. After changing it by hand, choose
-**Reload Servers** (⌘R).
+(⌘N) opens a curated **Services** catalog (GitHub, AWS, Google Cloud, Cloudflare, Statsig, Sentry, Linear and more)
+with a **Paste** tab beside it for any README JSON, command or URL. **Edit patchbay.toml…** in the Servers menu opens
+the file directly. After changing it by hand, choose **Reload Servers** (⌘R).
+
+### Curated & shareable service catalogs (JSON)
+
+Patchbay ships with a built-in catalog JSON and merges any extra JSON files you drop into
+`~/.config/patchbay/catalog.json` or `~/.config/patchbay/catalogs/*.json`. Use **Load Service Catalog JSON…** and
+**Export Service Catalog JSON…** in the Servers menu (or `patchbay catalog`, `patchbay catalog export`,
+`patchbay catalog import <file>`, and `patchbay add <id>`) to share a curated set of services with your team.
 
 The buttons beside the chosen server are in the Servers menu too, and so in the palette (⌘K): **Edit Server…**,
 **Turn Server On** and **Off**, **Restart Server**, **Sign In to Server…**, **Sign Out of Server**, **Change Server's

@@ -14,6 +14,7 @@ use patchbay_core::secrets::Secrets;
 use patchbay_core::{Home, version};
 use patchbay_gateway::{Gateway, GatewayFile, View, client_entries, gateway_token, oauth};
 
+mod catalog;
 mod skills;
 mod teams;
 
@@ -52,6 +53,10 @@ pub enum Command {
         client: Client,
     },
     Clients,
+    /// `catalog [query]`, `catalog export`, `catalog import <file>`.
+    Catalog(catalog::CatalogCommand),
+    /// `add <id> [--set key=val…] [--all] [--skills]`: add a service from the catalog.
+    Add(catalog::AddCommand),
     /// `skills add`, `list`, `remove`, `check` and `update`, as `npx skills` takes them.
     Skills(skills::Skills),
     /// `teams`, `teams add`, `check` and `update`: a team's servers and skills from its git repository.
@@ -71,6 +76,7 @@ const USAGE: &str = "usage: patchbay <command>
                             point a client at the gateway: one entry (every server's tools under its
                             name), an entry for each server, or three tools that find and call the rest
   disconnect <client>       take Patchbay's entries out of a client
+{CATALOG}
 {SKILLS}
 {TEAMS}
   serve                     run the gateway without the app
@@ -84,6 +90,7 @@ With no arguments, opens Patchbay. Your servers are in ~/.config/patchbay/patchb
 /// The usage, with the skills commands in their place.
 fn usage() -> String {
     USAGE
+        .replace("{CATALOG}", catalog::USAGE)
         .replace("{SKILLS}", skills::USAGE)
         .replace("{TEAMS}", teams::USAGE)
 }
@@ -118,6 +125,8 @@ pub fn parse<S: AsRef<str>>(args: &[S]) -> Option<Command> {
         "sign-out" => named(1, "server").map(|server| Command::SignOut { server }),
         "connect" => client(1).and_then(|client| connect_options(client, &args[2..])),
         "disconnect" => client(1).map(|client| Command::Disconnect { client }),
+        "catalog" | "services" => catalog::parse_catalog(&args[1..]).map(Command::Catalog),
+        "add" => catalog::parse_add(&args[1..]).map(Command::Add),
         "skills" => skills::parse(&args[1..]).map(Command::Skills),
         "teams" | "team" => teams::parse(&args[1..]).map(Command::Teams),
         _ => return None,
@@ -168,6 +177,13 @@ impl Command {
             Command::Wrong(reason) => {
                 writeln!(out, "patchbay: {reason}\n\n{}", usage())?;
                 return Ok(2);
+            }
+            Command::Catalog(command) => {
+                let home = Home::from_env();
+                if let Err(error) = command.run(&home, out) {
+                    writeln!(out, "patchbay: {error:#}")?;
+                    return Ok(1);
+                }
             }
             // Skills need no gateway or Keychain, so they run here, without the runtime.
             Command::Skills(command) => {
@@ -300,6 +316,15 @@ impl Command {
                 writeln!(out, "Signed in to {server}.")?;
                 reload(&home, secrets.as_ref(), out).await;
             }
+            Command::Add(command) => {
+                let settings = patchbay_core::Settings::load(&home.settings());
+                let folders =
+                    patchbay_core::skills::Folders::from_env(user_home()).chosen_in(&settings);
+                let cwd = std::env::current_dir()?;
+                if command.run(&home, &folders, &cwd, out)? {
+                    reload(&home, secrets.as_ref(), out).await;
+                }
+            }
             Command::Teams(command) => {
                 let settings = patchbay_core::Settings::load(&home.settings());
                 let folders =
@@ -395,7 +420,11 @@ impl Command {
                     path.display()
                 )?;
             }
-            Command::Version | Command::Help | Command::Wrong(_) | Command::Skills(_) => {}
+            Command::Version
+            | Command::Help
+            | Command::Wrong(_)
+            | Command::Catalog(_)
+            | Command::Skills(_) => {}
         }
         Ok(())
     }

@@ -1,6 +1,7 @@
 //! What Patchbay does, free of UI, so tests reach it without a window: manifests and their layers, secrets, the
 //! AI clients' configs, and where Patchbay keeps its files.
 
+pub mod catalog;
 pub mod clients;
 pub mod crash;
 pub mod database;

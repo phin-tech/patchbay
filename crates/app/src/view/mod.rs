@@ -31,6 +31,7 @@ use crate::{about, palette, restore, theme};
 use query::Query;
 use servers::ServerAction;
 
+mod catalog;
 mod clients;
 #[cfg(test)]
 use clients::Given;
@@ -339,6 +340,8 @@ impl MainView {
             "teams.review" => self.review_teams(window, cx),
             "servers.export" => self.start_export(window, cx),
             "servers.import" => self.start_import(cx),
+            "servers.import-catalog" => self.import_catalog_json(window, cx),
+            "servers.export-catalog" => self.export_catalog_json(window, cx),
             "clients.take-over" => self.start_taking_over(window, cx),
             "clients.connect" => self.power_chosen_client(true, window, cx),
             "clients.disconnect" => self.power_chosen_client(false, window, cx),

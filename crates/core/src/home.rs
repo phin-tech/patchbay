@@ -82,6 +82,42 @@ impl Home {
         self.config_file("config.toml", "settings.toml")
     }
 
+    /// Optional custom service catalog JSON (`~/.config/patchbay/catalog.json`).
+    pub fn catalog(&self) -> PathBuf {
+        self.config.join("catalog.json")
+    }
+
+    /// Folder of shared service catalog JSON files (`~/.config/patchbay/catalogs/*.json`).
+    pub fn catalogs(&self) -> PathBuf {
+        self.config.join("catalogs")
+    }
+
+    /// Every custom catalog JSON file on disk, in merge order: `catalog.json` first, then `catalogs/*.json` sorted
+    /// by filename.
+    pub fn catalog_files(&self) -> Vec<PathBuf> {
+        let mut files = Vec::new();
+        let single = self.catalog();
+        if single.is_file() {
+            files.push(single);
+        }
+        let mut extra: Vec<PathBuf> = std::fs::read_dir(self.catalogs())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.is_file()
+                    && path
+                        .extension()
+                        .and_then(|ext| ext.to_str())
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+            })
+            .collect();
+        extra.sort();
+        files.extend(extra);
+        files
+    }
+
     /// `name` in the config folder, or `old` in Application Support while it's still there and `name` isn't: a move
     /// that failed leaves the file where it was, and it's read there until it moves, rather than the app starting
     /// afresh in the config folder and hiding it.

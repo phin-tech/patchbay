@@ -999,3 +999,93 @@ fn the_tour_shows_each_steps_place_and_ends_where_it_started(cx: &mut TestAppCon
     cx.simulate_keystrokes("cmd-2");
     view.read_with(cx, |view, _| assert_eq!(view.place, super::Place::Servers));
 }
+
+#[gpui_kit::test]
+fn add_server_opens_on_the_services_catalog_and_adds_one_click_and_multi_server_services(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx) = open(cx, "# Mine.\n");
+    view.update_in(cx, |view, window, cx| {
+        view.start_editing(Editing::New, window, cx);
+        view.quick_add_catalog_service("github", window, cx);
+        assert!(view.editor.is_none());
+        assert_eq!(view.server.as_deref(), Some("github"));
+    });
+    let text = manifest(cx);
+    assert!(text.contains("[servers.github]"), "{text}");
+    assert!(
+        text.contains("https://api.githubcopilot.com/mcp/"),
+        "{text}"
+    );
+    assert!(text.contains("auth = \"oauth\""), "{text}");
+
+    // Multi-server provider with parameters: open AWS, also tick AWS Docs, set profile, and save.
+    view.update_in(cx, |view, window, cx| {
+        view.start_editing(Editing::New, window, cx);
+        view.open_catalog_service("aws", window, cx);
+        view.toggle_catalog_server("aws-docs", true, cx);
+        let profile = view
+            .catalog_picker_mut()
+            .unwrap()
+            .picked
+            .as_ref()
+            .unwrap()
+            .params
+            .get(&("aws-api".to_string(), "aws_profile".to_string()))
+            .unwrap()
+            .clone();
+        profile.update(cx, |field, cx| field.set_value("prod", window, cx));
+        view.reread(cx);
+        assert_eq!(
+            view.editor.as_ref().unwrap().read.as_ref().map(Vec::len),
+            Ok(2)
+        );
+        view.save_editor(window, cx);
+        assert!(view.editor.is_none());
+    });
+    let text = manifest(cx);
+    assert!(text.contains("[servers.aws-api]"), "{text}");
+    assert!(text.contains("AWS_PROFILE = \"prod\""), "{text}");
+    assert!(text.contains("[servers.aws-docs]"), "{text}");
+}
+
+#[gpui_kit::test]
+fn a_shared_catalog_json_in_the_config_folder_shows_in_add_server(cx: &mut TestAppContext) {
+    let (view, cx) = open(cx, "");
+    let home = cx.update(|_, cx| cx.global::<gateway::Running>().gateway.home().clone());
+    std::fs::create_dir_all(home.catalogs()).unwrap();
+    std::fs::write(
+        home.catalogs().join("acme.json"),
+        r#"{
+          "version": 1,
+          "services": [
+            {
+              "id": "acme-deploy",
+              "name": "Acme Deploy",
+              "summary": "Internal release tool",
+              "category": "cloud",
+              "servers": [
+                {
+                  "id": "acme-deploy",
+                  "name": "Acme Deploy",
+                  "summary": "Deploy internal services",
+                  "url": "https://deploy.acme.internal/mcp",
+                  "auth": "oauth"
+                }
+              ]
+            }
+          ]
+        }"#,
+    )
+    .unwrap();
+    view.update_in(cx, |view, window, cx| {
+        view.start_editing(Editing::New, window, cx);
+        let picker = view.catalog_picker_mut().unwrap();
+        let acme = picker.catalog.service("acme-deploy").unwrap();
+        assert_eq!(acme.source.as_deref(), Some("acme.json"));
+        view.quick_add_catalog_service("acme-deploy", window, cx);
+    });
+    let text = manifest(cx);
+    assert!(text.contains("[servers.acme-deploy]"), "{text}");
+    assert!(text.contains("https://deploy.acme.internal/mcp"), "{text}");
+}
