@@ -304,17 +304,83 @@ impl MainView {
         cx.notify();
     }
 
-    /// Removes the chosen skill, if the lock records it.
-    pub(super) fn remove_chosen_skill(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens the chosen skill's `SKILL.md` in the system text editor.
+    pub(super) fn edit_chosen_skill(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(path) = self.chosen_skill().and_then(|skill| skill.path.clone()) else {
+            Toast::new(t!("Choose a skill first")).show(window, cx);
+            return;
+        };
+        let _ = std::process::Command::new("open")
+            .arg("-t")
+            .arg(path)
+            .status();
+    }
+
+    /// Saves or revokes a version-pinned audit approval in `~/.config/patchbay/audit-approvals.json`.
+    pub(super) fn set_audit_approval(
+        &mut self,
+        key: String,
+        hash: Option<String>,
+        label: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(path) = cx
+            .try_global::<Running>()
+            .map(|running| running.gateway.home().audit_approvals())
+        else {
+            return;
+        };
+        let mut approvals = skills::Approvals::read(&path);
+        let msg = match hash {
+            Some(hash) => {
+                approvals.approve(key, hash, skills::Stamp::now().as_str());
+                t!(
+                    "Approved %{name} for this version (re-audits on update)",
+                    name = label
+                )
+            }
+            None => {
+                approvals.revoke(&key);
+                t!("Revoked audit approval for %{name}", name = label)
+            }
+        };
+        match approvals.write(&path) {
+            Ok(()) => Toast::new(msg).show(window, cx),
+            Err(error) => Toast::error(t!(
+                "Couldn't save approval: %{error}",
+                error = error.to_string()
+            ))
+            .show(window, cx),
+        }
+        cx.notify();
+    }
+
+    /// Removes the chosen skill (only managed skills unless `force` is set for a local/unmanaged skill).
+    pub(super) fn remove_chosen_skill(
+        &mut self,
+        force: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.still_checking(window, cx) {
             return;
         }
-        let Some(skill) = self.chosen_skill().filter(|skill| skill.managed()) else {
-            Toast::new(t!("Choose a skill Patchbay or the skills CLI installed")).show(window, cx);
+        let Some(skill) = self.chosen_skill() else {
+            Toast::new(t!("Choose a skill first")).show(window, cx);
             return;
         };
+        if !force && !skill.managed() {
+            Toast::new(t!("Choose a skill Patchbay or the skills CLI installed")).show(window, cx);
+            return;
+        }
         let folder = skill.folder.clone();
-        match skills::remove(&skill_folders(cx), &folder) {
+        let result = if force && !skill.managed() {
+            skills::remove_force(&skill_folders(cx), &folder)
+        } else {
+            skills::remove(&skill_folders(cx), &folder)
+        };
+        match result {
             Ok(name) => {
                 self.skills.updates.remove(&name);
                 Toast::new(t!("Removed %{skill}", skill = name)).show(window, cx);
@@ -732,6 +798,17 @@ impl MainView {
                                 })),
                         )
                     })
+                    .when(skill.path.is_some(), |row| {
+                        row.child(
+                            Button::new("edit-skill")
+                                .ghost()
+                                .xsmall()
+                                .label(t!("Edit…").into_owned())
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.run("skills.edit", window, cx);
+                                })),
+                        )
+                    })
                     .when(skill.managed(), |row| {
                         row.child(
                             Button::new("remove-skill")
@@ -741,6 +818,18 @@ impl MainView {
                                 .label(t!("Remove").into_owned())
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.run("skills.remove", window, cx);
+                                })),
+                        )
+                    })
+                    .when(!skill.managed(), |row| {
+                        row.child(
+                            Button::new("remove-local-skill")
+                                .ghost()
+                                .xsmall()
+                                .text_color(cx.theme().danger)
+                                .label(t!("Remove Local").into_owned())
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.remove_chosen_skill(true, window, cx);
                                 })),
                         )
                     }),
@@ -785,6 +874,17 @@ impl MainView {
                 Err(_) => path.display().to_string(),
             })
             .unwrap_or_default();
+        let skill_hash = skill
+            .path
+            .as_ref()
+            .and_then(|p| p.parent())
+            .and_then(|d| skills::folder_hash(d).ok());
+        let approval_key = format!("skills:global:{}", skill.folder);
+        let approved = cx
+            .try_global::<Running>()
+            .map(|r| skills::Approvals::read(&r.gateway.home().audit_approvals()))
+            .is_some_and(|a| a.is_approved(&approval_key, skill_hash.as_deref()));
+        let skill_name_for_approval = skill.name.clone();
         let body = v_flex()
             .gap_4()
             .p_4()
@@ -799,9 +899,59 @@ impl MainView {
             ))
             .child(field(t!("Clients"), self.skill_clients(skill, cx), cx))
             .when(!self.skills.findings.is_empty(), |this| {
+                let controls = if approved {
+                    let key = approval_key.clone();
+                    let label = skill_name_for_approval.clone();
+                    h_flex()
+                        .gap_2()
+                        .items_center()
+                        .child(
+                            shell::badge(Tag::success())
+                                .xsmall()
+                                .child(t!("Approved for this version").into_owned()),
+                        )
+                        .child(
+                            Button::new("revoke-skill-audit")
+                                .ghost()
+                                .xsmall()
+                                .label(t!("Revoke").into_owned())
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.set_audit_approval(
+                                        key.clone(),
+                                        None,
+                                        label.clone(),
+                                        window,
+                                        cx,
+                                    );
+                                })),
+                        )
+                } else if let Some(hash) = skill_hash.clone() {
+                    let key = approval_key.clone();
+                    let label = skill_name_for_approval.clone();
+                    h_flex().gap_2().items_center().child(
+                        Button::new("approve-skill-audit")
+                            .ghost()
+                            .xsmall()
+                            .label(t!("Approve This Version").into_owned())
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.set_audit_approval(
+                                    key.clone(),
+                                    Some(hash.clone()),
+                                    label.clone(),
+                                    window,
+                                    cx,
+                                );
+                            })),
+                    )
+                } else {
+                    h_flex()
+                };
                 this.child(field(
                     t!("To read first"),
-                    findings(&self.skills.findings, cx),
+                    v_flex()
+                        .gap_2()
+                        .child(controls)
+                        .child(findings(&self.skills.findings, cx)),
                     cx,
                 ))
             })

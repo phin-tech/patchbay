@@ -31,6 +31,116 @@ pub const MANIFEST: &str = "patchbay.toml";
 
 pub mod litellm;
 
+/// Outcome of initializing a new team repository.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InitializedRepo {
+    pub path: std::path::PathBuf,
+    pub name: String,
+    pub manifest: std::path::PathBuf,
+    pub git_initialized: bool,
+}
+
+/// Scaffolds a new team repository in `dir` with `patchbay.toml`, `skills/`, `agents/`, `rules/`, and `README.md`.
+/// Refuses to overwrite an existing `patchbay.toml`.
+pub fn init_repo(dir: &Path, name: Option<&str>) -> Result<InitializedRepo, TeamError> {
+    let manifest_path = dir.join(MANIFEST);
+    if manifest_path.exists() {
+        return Err(TeamError::Files(format!(
+            "{} already exists",
+            manifest_path.display()
+        )));
+    }
+    std::fs::create_dir_all(dir).map_err(|e| TeamError::Files(e.to_string()))?;
+    let team_name = name
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            dir.file_name()
+                .and_then(|n| n.to_str())
+                .filter(|n| !n.is_empty())
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| "Team".to_string());
+
+    let escaped = team_name.replace('\\', "\\\\").replace('"', "\\\"");
+    let manifest = format!(
+        "# Patchbay team manifest. Push to a git repository and subscribe with:\n\
+         #   patchbay teams add <git-url>\n\
+         [team]\n\
+         name = \"{escaped}\"\n\
+         \n\
+         # Secrets are only named here; each person keeps their own value in their Keychain.\n\
+         # [secrets.github-token]\n\
+         # prompt = \"A GitHub token with repo and read:org\"\n\
+         # help = \"https://github.com/settings/personal-access-tokens/new\"\n\
+         \n\
+         # [servers.github]\n\
+         # command = \"npx\"\n\
+         # args = [\"-y\", \"@modelcontextprotocol/server-github@2025.4.8\"]\n\
+         # env = {{ GITHUB_PERSONAL_ACCESS_TOKEN = \"secret:github-token\" }}\n\
+         \n\
+         [skills]\n\
+         sources = [\".\"]\n\
+         install = []\n\
+         \n\
+         [agents]\n\
+         sources = [\".\"]\n\
+         install = []\n\
+         \n\
+         [instructions]\n\
+         sources = [\".\"]\n\
+         install = []\n"
+    );
+    crate::write_atomically(&manifest_path, manifest.as_bytes())
+        .map_err(|e| TeamError::Files(e.to_string()))?;
+
+    for sub in ["skills", "agents", "rules"] {
+        std::fs::create_dir_all(dir.join(sub)).map_err(|e| TeamError::Files(e.to_string()))?;
+    }
+
+    let readme_path = dir.join("README.md");
+    if !readme_path.exists() {
+        let readme = format!(
+            "# {team_name}\n\
+             \n\
+             Shared MCP servers, skills, agent definitions and standing instructions for [Patchbay](https://github.com/phin-tech/patchbay).\n\
+             \n\
+             ## Layout\n\
+             \n\
+             - `patchbay.toml` — team servers, named secrets, and which skills/agents/instructions to install\n\
+             - `skills/<name>/SKILL.md` — team skills\n\
+             - `agents/<name>.md` — team agent definitions\n\
+             - `rules/<name>.md` — team standing instructions\n\
+             \n\
+             ## Subscribing\n\
+             \n\
+             ```sh\n\
+             patchbay teams add <git-url>\n\
+             ```\n"
+        );
+        crate::write_atomically(&readme_path, readme.as_bytes())
+            .map_err(|e| TeamError::Files(e.to_string()))?;
+    }
+
+    let mut git_initialized = false;
+    if !dir.join(".git").exists() {
+        let status = std::process::Command::new("git")
+            .arg("init")
+            .arg("-q")
+            .current_dir(dir)
+            .status();
+        git_initialized = status.is_ok_and(|s| s.success());
+    }
+
+    Ok(InitializedRepo {
+        path: dir.to_path_buf(),
+        name: team_name,
+        manifest: manifest_path,
+        git_initialized,
+    })
+}
+
 /// Where a team's manifest comes from.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

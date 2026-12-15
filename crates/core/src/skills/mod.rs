@@ -21,7 +21,7 @@ mod lock;
 pub mod request;
 pub mod source;
 
-pub use audit::{Finding, Rule, Severity};
+pub use audit::{Approval, Approvals, Finding, Rule, Severity};
 pub use discover::Found;
 pub use hash::folder_hash;
 pub use lock::{Entry, Lock};
@@ -748,6 +748,44 @@ pub fn remove(folders: &Folders, name: &str) -> Result<String, SkillsError> {
     lock.remove(&locked);
     lock.write(folders.lock())?;
     Ok(locked)
+}
+
+/// Removes `name` even when no lock records it (a local skill of the person's own), taking out its store folder and
+/// any matching entries in client skills folders.
+pub fn remove_force(folders: &Folders, name: &str) -> Result<String, SkillsError> {
+    match remove(folders, name) {
+        Ok(removed) => Ok(removed),
+        Err(SkillsError::NotOurs(_)) => {
+            let folder = folder_name(name);
+            let target = folders.store().join(&folder);
+            let mut removed_any = false;
+            let mut seen = Vec::new();
+            for skills in Client::ALL
+                .iter()
+                .filter_map(|client| folders.client(*client))
+            {
+                if skills == folders.store() || seen.contains(&skills) {
+                    continue;
+                }
+                let at = skills.join(&folder);
+                if exists(&at) {
+                    remove_any(&at)?;
+                    removed_any = true;
+                }
+                seen.push(skills);
+            }
+            if exists(&target) {
+                remove_any(&target)?;
+                removed_any = true;
+            }
+            if removed_any {
+                Ok(folder)
+            } else {
+                Err(SkillsError::NotInstalled(name.to_string()))
+            }
+        }
+        Err(other) => Err(other),
+    }
 }
 
 /// Who looks after a skill.

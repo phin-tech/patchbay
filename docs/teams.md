@@ -126,6 +126,7 @@ work for it as for any team, with the version shown in place of a commit.
 ## From a terminal
 
 ```sh
+patchbay teams init [folder] [--name <team>]                    # start a new team repository
 patchbay teams add git@git.example.com:acme/patchbay-team.git   # shows what it adds
 patchbay teams add git@git.example.com:acme/patchbay-team.git --accept <commit>   # keeps it
 patchbay teams                                                  # every team, and the commit accepted

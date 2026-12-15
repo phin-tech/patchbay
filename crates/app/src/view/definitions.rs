@@ -675,6 +675,20 @@ impl MainView {
                                 })),
                         )
                     })
+                    .when_some(one.paths.first().cloned(), |row, path| {
+                        row.child(
+                            Button::new(SharedString::from(format!("edit-{}", kind.as_str())))
+                                .ghost()
+                                .xsmall()
+                                .label(t!("Edit…").into_owned())
+                                .on_click(move |_, _, _| {
+                                    let _ = std::process::Command::new("open")
+                                        .arg("-t")
+                                        .arg(&path)
+                                        .status();
+                                }),
+                        )
+                    })
                     .when(one.managed(), |row| {
                         row.child(
                             Button::new(SharedString::from(format!("remove-{}", kind.as_str())))
@@ -704,6 +718,13 @@ impl MainView {
             .findings
             .get(&one.name)
             .filter(|found| !found.is_empty());
+        let def_hash = one.content_hash();
+        let approval_key = format!("{}s:global:{}", kind.as_str(), one.name);
+        let approved = cx
+            .try_global::<Running>()
+            .map(|r| patchbay_core::skills::Approvals::read(&r.gateway.home().audit_approvals()))
+            .is_some_and(|a| a.is_approved(&approval_key, def_hash.as_deref()));
+        let def_name = one.name.clone();
         let body = v_flex()
             .gap_4()
             .p_4()
@@ -713,7 +734,68 @@ impl MainView {
             .child(field(t!("Source"), source, cx))
             .child(field(t!("Written to"), written, cx))
             .when_some(own_findings, |this, found| {
-                this.child(field(t!("To read first"), findings(found, cx), cx))
+                let controls = if approved {
+                    let key = approval_key.clone();
+                    let label = def_name.clone();
+                    h_flex()
+                        .gap_2()
+                        .items_center()
+                        .child(
+                            shell::badge(Tag::success())
+                                .xsmall()
+                                .child(t!("Approved for this version").into_owned()),
+                        )
+                        .child(
+                            Button::new(SharedString::from(format!(
+                                "revoke-{}-audit",
+                                kind.as_str()
+                            )))
+                            .ghost()
+                            .xsmall()
+                            .label(t!("Revoke").into_owned())
+                            .on_click(cx.listener(
+                                move |this, _, window, cx| {
+                                    this.set_audit_approval(
+                                        key.clone(),
+                                        None,
+                                        label.clone(),
+                                        window,
+                                        cx,
+                                    );
+                                },
+                            )),
+                        )
+                } else if let Some(hash) = def_hash.clone() {
+                    let key = approval_key.clone();
+                    let label = def_name.clone();
+                    h_flex().gap_2().items_center().child(
+                        Button::new(SharedString::from(format!(
+                            "approve-{}-audit",
+                            kind.as_str()
+                        )))
+                        .ghost()
+                        .xsmall()
+                        .label(t!("Approve This Version").into_owned())
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                this.set_audit_approval(
+                                    key.clone(),
+                                    Some(hash.clone()),
+                                    label.clone(),
+                                    window,
+                                    cx,
+                                );
+                            },
+                        )),
+                    )
+                } else {
+                    h_flex()
+                };
+                this.child(field(
+                    t!("To read first"),
+                    v_flex().gap_2().child(controls).child(findings(found, cx)),
+                    cx,
+                ))
             })
             .when_some(update, |this, update| {
                 this.child(field(

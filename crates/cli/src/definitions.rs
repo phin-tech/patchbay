@@ -90,6 +90,17 @@ pub fn parse(kind: Kind, args: &[&str]) -> Result<Definitions, String> {
 impl Definitions {
     /// Runs it over `folders`, reading a relative folder source from `cwd`.
     pub fn run(self, folders: &Folders, cwd: &Path, out: &mut impl Write) -> anyhow::Result<()> {
+        self.run_formatted(folders, cwd, false, out)
+    }
+
+    /// Runs it over `folders`, writing JSON when `json` is set.
+    pub fn run_formatted(
+        self,
+        folders: &Folders,
+        cwd: &Path,
+        json: bool,
+        out: &mut impl Write,
+    ) -> anyhow::Result<()> {
         let kind = self.kind;
         let word = kind.as_str();
         match self.action {
@@ -97,8 +108,19 @@ impl Definitions {
                 source,
                 names,
                 list,
-            } => add(kind, &source, &names, list, folders, cwd, out)?,
-            Action::List => show(&list(folders, kind), kind, out)?,
+            } => add(
+                AddArgs {
+                    kind,
+                    source: &source,
+                    names: &names,
+                    only_list: list,
+                    json,
+                },
+                folders,
+                cwd,
+                out,
+            )?,
+            Action::List => show(&list(folders, kind), kind, json, out)?,
             Action::Remove(names) => {
                 for name in names {
                     let done = remove(folders, kind, &name)?;
@@ -114,6 +136,21 @@ impl Definitions {
             }
             Action::Check => {
                 let checked = check(folders, kind, &[], Checking::Report, &Stamp::now())?;
+                if json {
+                    let payload = serde_json::json!({
+                        "updates": checked.updates.iter().map(|update| serde_json::json!({
+                            "name": update.name,
+                            "source": update.source,
+                            "findings": crate::skills::findings_json(&update.findings),
+                        })).collect::<Vec<_>>(),
+                        "unchecked": checked.unchecked.iter().map(|(name, reason)| serde_json::json!({
+                            "name": name,
+                            "reason": reason,
+                        })).collect::<Vec<_>>(),
+                    });
+                    writeln!(out, "{payload}")?;
+                    return Ok(());
+                }
                 for update in &checked.updates {
                     writeln!(out, "{} ({}): changed", update.name, update.source)?;
                     crate::skills::report(&update.findings, out)?;
@@ -162,6 +199,19 @@ impl Definitions {
             }
             Action::Audit(names) => {
                 let audited = audit_installed(folders, kind, &names)?;
+                if json {
+                    let items: Vec<serde_json::Value> = audited
+                        .iter()
+                        .map(|(name, findings)| {
+                            serde_json::json!({
+                                "name": name,
+                                "findings": crate::skills::findings_json(findings),
+                            })
+                        })
+                        .collect();
+                    writeln!(out, "{}", serde_json::Value::Array(items))?;
+                    return Ok(());
+                }
                 for (name, findings) in &audited {
                     writeln!(out, "{name}")?;
                     crate::skills::report(findings, out)?;
@@ -177,22 +227,56 @@ impl Definitions {
     }
 }
 
-fn add(
+struct AddArgs<'a> {
     kind: Kind,
-    source: &str,
-    names: &[String],
+    source: &'a str,
+    names: &'a [String],
     only_list: bool,
+    json: bool,
+}
+
+fn add(
+    args: AddArgs<'_>,
     folders: &Folders,
     cwd: &Path,
     out: &mut impl Write,
 ) -> anyhow::Result<()> {
+    let AddArgs {
+        kind,
+        source,
+        names,
+        only_list,
+        json,
+    } = args;
     let word = kind.as_str();
     let source = Source::parse(source, cwd)?;
-    writeln!(out, "Fetching {}…", source.lock_source())?;
-    out.flush()?;
+    if !json {
+        writeln!(out, "Fetching {}…", source.lock_source())?;
+        out.flush()?;
+    }
     let preview = Preview::fetch(kind, source)?;
     let named = !names.is_empty() || preview.source.skill.is_some();
     if only_list || !named && preview.found.len() > 1 {
+        if json {
+            let items: Vec<serde_json::Value> = preview
+                .found
+                .iter()
+                .map(|found| {
+                    serde_json::json!({
+                        "name": found.name,
+                        "description": found.description,
+                        "findings": crate::skills::findings_json(&preview.audit(found)),
+                    })
+                })
+                .collect();
+            let payload = serde_json::json!({
+                "source": preview.source.lock_source(),
+                "kind": word,
+                "items": items,
+            });
+            writeln!(out, "{payload}")?;
+            return Ok(());
+        }
         writeln!(
             out,
             "{} has {} {word}s:",
@@ -231,7 +315,24 @@ fn add(
     Ok(())
 }
 
-fn show(all: &[Definition], kind: Kind, out: &mut impl Write) -> io::Result<()> {
+fn show(all: &[Definition], kind: Kind, json: bool, out: &mut impl Write) -> io::Result<()> {
+    if json {
+        let items: Vec<serde_json::Value> = all
+            .iter()
+            .map(|one| {
+                serde_json::json!({
+                    "kind": one.kind.as_str(),
+                    "name": one.name,
+                    "description": one.description,
+                    "source": one.source,
+                    "managed": one.managed(),
+                    "hash": one.content_hash(),
+                    "paths": one.paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+                })
+            })
+            .collect();
+        return writeln!(out, "{}", serde_json::Value::Array(items));
+    }
     if all.is_empty() {
         return writeln!(
             out,

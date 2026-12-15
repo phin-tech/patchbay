@@ -93,6 +93,7 @@ patchbay teams check                    # which teams have changes to look at
 - [Your skills](docs/skills.md)
 - [Your agents and instructions](docs/agents-and-instructions.md)
 - [Your team's servers and skills](docs/teams.md)
+- [Herdr side-panel mod](herdr/patchbay-mod/RECIPE.md) — install in Herdr with `Read ~/.config/herdr-app/AGENTS.md, then add this mod: https://github.com/phin-tech/patchbay/tree/main/herdr/patchbay-mod`
 - [Building and releasing Patchbay](DEVELOPMENT.md)
 
 Patchbay is made by Phin Tech, in Rust on [GPUI](https://gpui.rs), [gpui-kit](https://gpui-kit.com) and

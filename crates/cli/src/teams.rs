@@ -35,9 +35,15 @@ pub enum Teams {
         team: String,
         accept: Option<String>,
     },
+    Init {
+        folder: Option<String>,
+        name: Option<String>,
+    },
 }
 
 pub const USAGE: &str = "  teams                     the teams you subscribe to, and the commit each was last accepted at
+  teams init [folder] [--name <team>]
+                            start a new team repository with patchbay.toml, skills/, agents/ and rules/
   teams add <git-url> [--branch <name>] [--name <team>] [--accept <commit>]
                             subscribe to a team's repository (a patchbay.toml at its top): shows what
                             it adds, and keeps it with --accept and the commit shown
@@ -52,6 +58,24 @@ pub const USAGE: &str = "  teams                     the teams you subscribe to,
 pub fn parse(args: &[&str]) -> Result<Teams, String> {
     match args.first().copied() {
         None | Some("list" | "ls") => Ok(Teams::List),
+        Some("init") => {
+            let mut rest = args[1..].iter();
+            let (mut folder, mut name) = (None, None);
+            while let Some(arg) = rest.next() {
+                match *arg {
+                    "--name" | "-n" => {
+                        let value = rest.next().ok_or("--name needs a team name")?;
+                        name = Some((*value).to_string());
+                    }
+                    flag if flag.starts_with('-') => {
+                        return Err(format!("teams init doesn't take {flag}"));
+                    }
+                    given if folder.is_none() => folder = Some((*given).to_string()),
+                    extra => return Err(format!("one folder at a time, not {extra} too")),
+                }
+            }
+            Ok(Teams::Init { folder, name })
+        }
         Some("add" | "subscribe") => {
             let mut rest = args[1..].iter();
             let (mut url, mut branch, mut name, mut accept) = (None, None, None, None);
@@ -130,9 +154,43 @@ impl Teams {
         secrets: &dyn Secrets,
         out: &mut impl Write,
     ) -> anyhow::Result<bool> {
+        self.run_formatted(home, folders, secrets, false, out)
+    }
+
+    /// Runs it over `home`, writing JSON when `json` is set.
+    pub fn run_formatted(
+        self,
+        home: &Home,
+        folders: &Folders,
+        secrets: &dyn Secrets,
+        json: bool,
+        out: &mut impl Write,
+    ) -> anyhow::Result<bool> {
         match self {
             Teams::List => {
                 let kept = Subscriptions::read(home)?;
+                if json {
+                    let items: Vec<serde_json::Value> = kept
+                        .teams
+                        .iter()
+                        .map(|(folder, team)| {
+                            serde_json::json!({
+                                "folder": folder,
+                                "kind": match team.kind {
+                                    Origin::Git => "git",
+                                    Origin::LiteLlm => "litellm",
+                                },
+                                "url": team.url,
+                                "branch": team.branch,
+                                "commit": team.commit,
+                                "short_commit": team.commit.get(..7).unwrap_or(&team.commit),
+                                "accepted": team.accepted,
+                            })
+                        })
+                        .collect();
+                    writeln!(out, "{}", serde_json::Value::Array(items))?;
+                    return Ok(false);
+                }
                 if kept.teams.is_empty() {
                     writeln!(
                         out,
@@ -165,16 +223,35 @@ impl Teams {
                 name,
                 accept,
             } => {
-                writeln!(out, "Fetching {url}…")?;
-                out.flush()?;
+                if !json {
+                    writeln!(out, "Fetching {url}…")?;
+                    out.flush()?;
+                }
                 let asked = Asked {
                     branch: branch.as_deref(),
                     name: name.as_deref(),
                     at: accept.as_deref(),
                 };
                 let pending = subscribe(home, &url, asked)?;
-                write!(out, "{}", report(&pending))?;
                 if accept.is_none() {
+                    if json {
+                        writeln!(
+                            out,
+                            "{}",
+                            serde_json::json!({
+                                "folder": pending.folder,
+                                "name": pending.name,
+                                "url": pending.url,
+                                "branch": pending.branch,
+                                "commit": pending.commit,
+                                "short_commit": pending.short_commit(),
+                                "changes": pending.changes.len(),
+                                "report": report(&pending),
+                            })
+                        )?;
+                        return Ok(false);
+                    }
+                    write!(out, "{}", report(&pending))?;
                     let mut again = format!("patchbay teams add {url}");
                     if let Some(branch) = &branch {
                         again.push_str(&format!(" --branch {branch}"));
@@ -189,6 +266,7 @@ impl Teams {
                     )?;
                     return Ok(false);
                 }
+                write!(out, "{}", report(&pending))?;
                 take(home, folders, &pending, out)?;
                 Ok(true)
             }
@@ -237,6 +315,32 @@ impl Teams {
                 } else {
                     teams
                 };
+                if json {
+                    let mut items = Vec::with_capacity(teams.len());
+                    for team in teams {
+                        match check(home, secrets, &team) {
+                            Ok(None) => items.push(serde_json::json!({
+                                "team": team,
+                                "state": "up_to_date",
+                            })),
+                            Ok(Some(pending)) => items.push(serde_json::json!({
+                                "team": team,
+                                "state": "pending",
+                                "commit": pending.commit,
+                                "short_commit": pending.short_commit(),
+                                "changes": pending.changes.len(),
+                                "report": report(&pending),
+                            })),
+                            Err(error) => items.push(serde_json::json!({
+                                "team": team,
+                                "state": "error",
+                                "error": error.to_string(),
+                            })),
+                        }
+                    }
+                    writeln!(out, "{}", serde_json::Value::Array(items))?;
+                    return Ok(false);
+                }
                 let mut changed = false;
                 for team in teams {
                     match check(home, secrets, &team) {
@@ -261,16 +365,44 @@ impl Teams {
                     None => match check(home, secrets, &team)? {
                         Some(pending) => pending,
                         None => {
-                            writeln!(out, "{team} is up to date.")?;
+                            if json {
+                                writeln!(
+                                    out,
+                                    "{}",
+                                    serde_json::json!({
+                                        "team": team,
+                                        "up_to_date": true,
+                                    })
+                                )?;
+                            } else {
+                                writeln!(out, "{team} is up to date.")?;
+                            }
                             return Ok(false);
                         }
                     },
                 };
-                write!(out, "{}", report(&pending))?;
-                if pending.changes.is_empty() {
-                    writeln!(out, "Nothing in its manifest changed.")?;
-                }
                 if accept.is_none() {
+                    if json {
+                        writeln!(
+                            out,
+                            "{}",
+                            serde_json::json!({
+                                "team": team,
+                                "up_to_date": false,
+                                "name": pending.name,
+                                "url": pending.url,
+                                "commit": pending.commit,
+                                "short_commit": pending.short_commit(),
+                                "changes": pending.changes.len(),
+                                "report": report(&pending),
+                            })
+                        )?;
+                        return Ok(false);
+                    }
+                    write!(out, "{}", report(&pending))?;
+                    if pending.changes.is_empty() {
+                        writeln!(out, "Nothing in its manifest changed.")?;
+                    }
                     writeln!(
                         out,
                         "To take these in, run:\n  patchbay teams update {team} --accept {}",
@@ -278,11 +410,65 @@ impl Teams {
                     )?;
                     return Ok(false);
                 }
+                write!(out, "{}", report(&pending))?;
+                if pending.changes.is_empty() {
+                    writeln!(out, "Nothing in its manifest changed.")?;
+                }
                 take(home, folders, &pending, out)?;
                 Ok(true)
             }
+            Teams::Init { folder, name } => {
+                let cwd = std::env::current_dir()?;
+                let dir = match folder {
+                    Some(path) => cwd.join(path),
+                    None => cwd,
+                };
+                init_repo(&dir, name.as_deref(), json, out)?;
+                Ok(false)
+            }
         }
     }
+}
+
+/// Scaffolds a new team repository with `patchbay.toml`, `skills/`, `agents/`, `rules/` and `README.md`.
+fn init_repo(
+    dir: &std::path::Path,
+    name: Option<&str>,
+    json: bool,
+    out: &mut impl Write,
+) -> anyhow::Result<()> {
+    let created = subscription::init_repo(dir, name)?;
+
+    if json {
+        writeln!(
+            out,
+            "{}",
+            serde_json::json!({
+                "path": created.path.display().to_string(),
+                "name": created.name,
+                "manifest": created.manifest.display().to_string(),
+                "git_initialized": created.git_initialized,
+            })
+        )?;
+        return Ok(());
+    }
+
+    writeln!(
+        out,
+        "Initialized team repository “{}” in {}.",
+        created.name,
+        created.path.display()
+    )?;
+    writeln!(out, "  patchbay.toml")?;
+    writeln!(out, "  skills/  agents/  rules/")?;
+    if created.git_initialized {
+        writeln!(out, "  git repository initialized")?;
+    }
+    writeln!(
+        out,
+        "Edit patchbay.toml, commit and push, then subscribe with `patchbay teams add <git-url>`."
+    )?;
+    Ok(())
 }
 
 /// Accepts `pending`, installs the skills it adds, and says what happened.
@@ -463,5 +649,36 @@ mod tests {
         assert!(parse(&["add", "a", "b"]).is_err());
         assert!(parse(&["update"]).is_err());
         assert!(parse(&["sideways"]).is_err());
+        assert_eq!(
+            parse(&["init", "acme-team", "--name", "Acme"]),
+            Ok(Teams::Init {
+                folder: Some("acme-team".to_string()),
+                name: Some("Acme".to_string()),
+            })
+        );
+        assert_eq!(
+            parse(&["init"]),
+            Ok(Teams::Init {
+                folder: None,
+                name: None,
+            })
+        );
+    }
+
+    #[test]
+    fn teams_init_scaffolds_a_valid_team_repository_and_refuses_to_overwrite() {
+        let dir = std::env::temp_dir().join(format!("patchbay-team-init-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut out = Vec::new();
+        super::init_repo(&dir, Some("Acme"), false, &mut out).unwrap();
+        let manifest_text = std::fs::read_to_string(dir.join("patchbay.toml")).unwrap();
+        let parsed = patchbay_core::manifest::Manifest::from_toml(&manifest_text).unwrap();
+        assert_eq!(parsed.team.as_ref().map(|t| t.name.as_str()), Some("Acme"));
+        assert!(dir.join("skills").is_dir());
+        assert!(dir.join("agents").is_dir());
+        assert!(dir.join("rules").is_dir());
+        assert!(dir.join("README.md").is_file());
+        assert!(super::init_repo(&dir, Some("Acme"), false, &mut Vec::new()).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

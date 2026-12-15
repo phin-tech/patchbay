@@ -42,6 +42,27 @@ pub enum Command {
     SignOut {
         server: String,
     },
+    Restart {
+        server: Option<String>,
+    },
+    /// `server add [--name <name>] <paste…>` — adds a server from a URL, command, JSON or TOML snippet.
+    ServerAdd {
+        name: Option<String>,
+        snippet: String,
+    },
+    /// `server remove <name>` — removes a server from `~/.config/patchbay/patchbay.toml`.
+    ServerRemove {
+        name: String,
+    },
+    /// `audit approvals`, `audit approve <key> <hash>`, `audit revoke <key>` — shared version-pinned approvals.
+    AuditApprovals,
+    AuditApprove {
+        key: String,
+        hash: String,
+    },
+    AuditRevoke {
+        key: String,
+    },
     /// Points a client at the gateway; a profile or a layout not given keeps the one chosen before.
     Connect {
         client: Client,
@@ -64,6 +85,8 @@ pub enum Command {
     Definitions(definitions::Definitions),
     /// `teams`, `teams add`, `check` and `update`: a team's servers and skills from its git repository.
     Teams(teams::Teams),
+    /// Any of the read commands, formatted as JSON (`--json`).
+    Json(Box<Command>),
     /// A command it knows, said wrongly.
     Wrong(String),
 }
@@ -74,6 +97,10 @@ const USAGE: &str = "usage: patchbay <command>
   secret <account>          keep a secret (read from stdin) in the Keychain, as `me/<name>`
   sign-in <server>          sign in to an OAuth server in the browser
   sign-out <server>         forget a server's sign-in
+  restart [server]          restart one server on the running gateway, or reload every server
+  server add [--name <name>] <url|command|json>
+                            add or update an MCP server in patchbay.toml and reload the gateway
+  server remove <name>      remove an MCP server from patchbay.toml and reload the gateway
   clients                   the AI clients Patchbay knows and whether each is connected
   connect <client> [--servers a,b|all] [--profile <name>] [--layout one|per-server|compact]
                             point a client at the gateway: one entry (every server's tools under its
@@ -102,7 +129,9 @@ fn usage() -> String {
 
 /// The command `args` (without the program's name) ask for, or none, to open the app.
 pub fn parse<S: AsRef<str>>(args: &[S]) -> Option<Command> {
-    let args: Vec<&str> = args.iter().map(AsRef::as_ref).collect();
+    let raw: Vec<&str> = args.iter().map(AsRef::as_ref).collect();
+    let json = raw.contains(&"--json");
+    let args: Vec<&str> = raw.into_iter().filter(|arg| *arg != "--json").collect();
     let route = |at: usize| args.get(at).map_or("default", |p| *p).to_string();
     let client = |at: usize| {
         args.get(at)
@@ -128,6 +157,11 @@ pub fn parse<S: AsRef<str>>(args: &[S]) -> Option<Command> {
             .map(|account| Command::Secret { account }),
         "sign-in" => named(1, "server").map(|server| Command::SignIn { server }),
         "sign-out" => named(1, "server").map(|server| Command::SignOut { server }),
+        "restart" => Ok(Command::Restart {
+            server: args.get(1).map(|name| (*name).to_string()),
+        }),
+        "server" | "servers" => parse_server(&args[1..]),
+        "audit" => parse_audit(&args[1..]),
         "connect" => client(1).and_then(|client| connect_options(client, &args[2..])),
         "disconnect" => client(1).map(|client| Command::Disconnect { client }),
         "catalog" | "services" => catalog::parse_catalog(&args[1..]).map(Command::Catalog),
@@ -144,7 +178,67 @@ pub fn parse<S: AsRef<str>>(args: &[S]) -> Option<Command> {
         "teams" | "team" => teams::parse(&args[1..]).map(Command::Teams),
         _ => return None,
     };
-    Some(command.unwrap_or_else(Command::Wrong))
+    let command = command.unwrap_or_else(Command::Wrong);
+    Some(if json && !matches!(command, Command::Wrong(_)) {
+        Command::Json(Box::new(command))
+    } else {
+        command
+    })
+}
+
+fn parse_audit(args: &[&str]) -> Result<Command, String> {
+    match args.first().copied() {
+        None | Some("approvals" | "list" | "ls") => Ok(Command::AuditApprovals),
+        Some("approve") => {
+            let key = args
+                .get(1)
+                .ok_or("give the item key to approve")?
+                .to_string();
+            let hash = args
+                .get(2)
+                .ok_or("give the content hash to approve")?
+                .to_string();
+            Ok(Command::AuditApprove { key, hash })
+        }
+        Some("revoke") => {
+            let key = args
+                .get(1)
+                .ok_or("give the item key to revoke")?
+                .to_string();
+            Ok(Command::AuditRevoke { key })
+        }
+        Some(other) => Err(format!("audit doesn't do {other}")),
+    }
+}
+
+fn parse_server(args: &[&str]) -> Result<Command, String> {
+    match args.first().copied() {
+        Some("add" | "a") => {
+            let mut name = None;
+            let mut rest = Vec::new();
+            let mut iter = args[1..].iter();
+            while let Some(arg) = iter.next() {
+                match *arg {
+                    "--name" | "-n" => {
+                        let val = iter.next().ok_or("--name needs a server name")?;
+                        name = Some((*val).to_string());
+                    }
+                    other => rest.push(other),
+                }
+            }
+            let snippet = rest.join(" ").trim().to_string();
+            if snippet.is_empty() {
+                return Err("give a server URL, command, or JSON snippet".to_string());
+            }
+            Ok(Command::ServerAdd { name, snippet })
+        }
+        Some("remove" | "rm" | "delete") => {
+            let name = args.get(1).ok_or("name the server to remove")?.to_string();
+            Ok(Command::ServerRemove { name })
+        }
+        Some(other) => Err(format!("server doesn't do {other}")),
+        None => Err("say what to do with server: add or remove".to_string()),
+    }
 }
 
 /// `connect`'s `--profile` and `--layout`.
@@ -185,6 +279,14 @@ impl Command {
     /// Runs the command, writing to `out`, and gives the exit status.
     pub fn run(self, out: &mut impl Write) -> io::Result<i32> {
         match self {
+            Command::Json(inner) => inner.run_formatted(true, out),
+            other => other.run_formatted(false, out),
+        }
+    }
+
+    fn run_formatted(self, json: bool, out: &mut impl Write) -> io::Result<i32> {
+        match self {
+            Command::Json(inner) => return inner.run_formatted(true, out),
             Command::Version => writeln!(out, "patchbay {}", version())?,
             Command::Help => writeln!(out, "{}", usage())?,
             Command::Wrong(reason) => {
@@ -205,22 +307,80 @@ impl Command {
                 let folders =
                     patchbay_core::skills::Folders::from_env(user_home()).chosen_in(&settings);
                 let cwd = std::env::current_dir()?;
-                if let Err(error) = command.run(&folders, &cwd, out) {
+                if let Err(error) = command.run_formatted(&folders, &cwd, json, out) {
                     writeln!(out, "patchbay: {error:#}")?;
                     return Ok(1);
+                }
+            }
+            Command::AuditApprovals => {
+                let path = Home::from_env().audit_approvals();
+                let approvals = patchbay_core::skills::Approvals::read(&path);
+                if json {
+                    writeln!(
+                        out,
+                        "{}",
+                        serde_json::to_string(&approvals.entries).unwrap_or_else(|_| "{}".into())
+                    )?;
+                } else if approvals.entries.is_empty() {
+                    writeln!(out, "No audit approvals yet.")?;
+                } else {
+                    for (key, entry) in &approvals.entries {
+                        writeln!(
+                            out,
+                            "  {key:<36} {} ({})",
+                            entry.hash.get(..12).unwrap_or(&entry.hash),
+                            entry.approved_at
+                        )?;
+                    }
+                }
+            }
+            Command::AuditApprove { key, hash } => {
+                let path = Home::from_env().audit_approvals();
+                let mut approvals = patchbay_core::skills::Approvals::read(&path);
+                approvals.approve(&key, &hash, patchbay_core::skills::Stamp::now().as_str());
+                if let Err(error) = approvals.write(&path) {
+                    writeln!(out, "patchbay: couldn't save audit approvals: {error}")?;
+                    return Ok(1);
+                }
+                if json {
+                    writeln!(
+                        out,
+                        "{}",
+                        serde_json::json!({ "approved": key, "hash": hash })
+                    )?;
+                } else {
+                    writeln!(out, "Approved {key} for this version.")?;
+                }
+            }
+            Command::AuditRevoke { key } => {
+                let path = Home::from_env().audit_approvals();
+                let mut approvals = patchbay_core::skills::Approvals::read(&path);
+                let removed = approvals.revoke(&key);
+                if let Err(error) = approvals.write(&path) {
+                    writeln!(out, "patchbay: couldn't save audit approvals: {error}")?;
+                    return Ok(1);
+                }
+                if json {
+                    writeln!(
+                        out,
+                        "{}",
+                        serde_json::json!({ "revoked": key, "existed": removed })
+                    )?;
+                } else {
+                    writeln!(out, "Revoked approval for {key}.")?;
                 }
             }
             Command::Definitions(command) => {
                 let folders = patchbay_core::definitions::Folders::from_env(user_home());
                 let cwd = std::env::current_dir()?;
-                if let Err(error) = command.run(&folders, &cwd, out) {
+                if let Err(error) = command.run_formatted(&folders, &cwd, json, out) {
                     writeln!(out, "patchbay: {error:#}")?;
                     return Ok(1);
                 }
             }
             command => {
                 let runtime = tokio::runtime::Runtime::new()?;
-                if let Err(error) = runtime.block_on(command.run_async(out)) {
+                if let Err(error) = runtime.block_on(command.run_async(json, out)) {
                     writeln!(out, "patchbay: {error:#}")?;
                     return Ok(1);
                 }
@@ -229,7 +389,7 @@ impl Command {
         Ok(0)
     }
 
-    async fn run_async(self, out: &mut impl Write) -> anyhow::Result<()> {
+    async fn run_async(self, json: bool, out: &mut impl Write) -> anyhow::Result<()> {
         let home = Home::from_env();
         // Standard error, since `bridge` speaks to its client on standard output.
         for (path, error) in home.move_old_files() {
@@ -274,7 +434,7 @@ impl Command {
             Command::Status => {
                 let file = running(&home)?;
                 let token = gateway_token(secrets.as_ref())?;
-                let report: serde_json::Value = serde_json::from_str(
+                let mut report: serde_json::Value = serde_json::from_str(
                     &reqwest::Client::new()
                         .get(format!("http://127.0.0.1:{}/patchbay/status", file.port))
                         .bearer_auth(token)
@@ -284,11 +444,26 @@ impl Command {
                         .text()
                         .await?,
                 )?;
-                writeln!(
-                    out,
-                    "Gateway: {}",
-                    file.url(&View::parse("").expect("the default view"))
-                )?;
+                let gateway_url = file.url(&View::parse("").expect("the default view"));
+                if json {
+                    if let Some(object) = report.as_object_mut() {
+                        object.insert(
+                            "gateway".to_string(),
+                            serde_json::Value::String(gateway_url),
+                        );
+                        object.insert(
+                            "version".to_string(),
+                            serde_json::Value::String(version().to_string()),
+                        );
+                        object.insert(
+                            "manifest".to_string(),
+                            serde_json::Value::String(home.manifest().display().to_string()),
+                        );
+                    }
+                    writeln!(out, "{report}")?;
+                    return Ok(());
+                }
+                writeln!(out, "Gateway: {gateway_url}")?;
                 for server in report["servers"].as_array().into_iter().flatten() {
                     let status: patchbay_gateway::Status =
                         serde_json::from_value(server["status"].clone())
@@ -351,7 +526,7 @@ impl Command {
                 let folders =
                     patchbay_core::skills::Folders::from_env(user_home()).chosen_in(&settings);
                 // git can take a while, and blocks; the runtime has nothing else to do meanwhile.
-                if command.run(&home, &folders, secrets.as_ref(), out)? {
+                if command.run_formatted(&home, &folders, secrets.as_ref(), json, out)? {
                     reload(&home, secrets.as_ref(), out).await;
                 }
             }
@@ -360,8 +535,75 @@ impl Command {
                 writeln!(out, "Forgot the sign-in to {server}.")?;
                 reload(&home, secrets.as_ref(), out).await;
             }
+            Command::Restart { server } => {
+                let file = running(&home)?;
+                let token = gateway_token(secrets.as_ref())?;
+                match server {
+                    Some(name) => {
+                        let response = reqwest::Client::new()
+                            .post(format!(
+                                "http://127.0.0.1:{}/patchbay/restart/{name}",
+                                file.port
+                            ))
+                            .bearer_auth(token)
+                            .send()
+                            .await?;
+                        if response.status() == reqwest::StatusCode::NOT_FOUND {
+                            anyhow::bail!("there's no server called {name}");
+                        }
+                        let status: patchbay_gateway::Status =
+                            response.error_for_status()?.json().await?;
+                        if json {
+                            writeln!(
+                                out,
+                                "{}",
+                                serde_json::json!({
+                                    "server": name,
+                                    "status": status,
+                                })
+                            )?;
+                        } else {
+                            writeln!(out, "Restarted {name}: {}.", describe(&status))?;
+                        }
+                    }
+                    None => {
+                        reqwest::Client::new()
+                            .post(format!("http://127.0.0.1:{}/patchbay/reload", file.port))
+                            .bearer_auth(token)
+                            .send()
+                            .await?
+                            .error_for_status()?;
+                        if json {
+                            writeln!(out, "{}", serde_json::json!({ "reloaded": true }))?;
+                        } else {
+                            writeln!(out, "Reloaded the gateway.")?;
+                        }
+                    }
+                }
+            }
             Command::Clients => {
                 let user_home = user_home();
+                if json {
+                    let items: Vec<serde_json::Value> = Client::ALL
+                        .iter()
+                        .map(|client| {
+                            let state = if client.connected(&user_home) {
+                                "connected"
+                            } else if client.detected(&user_home) {
+                                "not_connected"
+                            } else {
+                                "not_installed"
+                            };
+                            serde_json::json!({
+                                "slug": client.slug(),
+                                "name": client.name(),
+                                "state": state,
+                            })
+                        })
+                        .collect();
+                    writeln!(out, "{}", serde_json::Value::Array(items))?;
+                    return Ok(());
+                }
                 for client in Client::ALL {
                     let state = if client.connected(&user_home) {
                         "connected"
@@ -441,12 +683,69 @@ impl Command {
                     path.display()
                 )?;
             }
+            Command::ServerAdd { name, snippet } => {
+                let mut pasted = patchbay_core::paste::read(&snippet)
+                    .map_err(|error| anyhow::anyhow!("{error}"))?;
+                if let Some(override_name) = name
+                    && pasted.len() == 1
+                {
+                    pasted[0].name = override_name;
+                }
+                let path = home.manifest();
+                let current = std::fs::read_to_string(&path).unwrap_or_default();
+                let updated = patchbay_core::manifest::edit::add(&current, &pasted)
+                    .map_err(|error| anyhow::anyhow!("{error}"))?;
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                for server in &pasted {
+                    for secret in &server.secrets {
+                        if let Some(value) = &secret.value {
+                            secrets.set(&format!("me/{}", secret.name), value)?;
+                        }
+                    }
+                }
+                patchbay_core::write_atomically(&path, updated.as_bytes())?;
+                let names: Vec<&str> = pasted.iter().map(|s| s.name.as_str()).collect();
+                if json {
+                    writeln!(
+                        out,
+                        "{}",
+                        serde_json::json!({ "added": names, "manifest": path.display().to_string() })
+                    )?;
+                } else {
+                    writeln!(out, "Added {} to {}.", names.join(", "), path.display())?;
+                }
+                reload(&home, secrets.as_ref(), out).await;
+            }
+            Command::ServerRemove { name } => {
+                let path = home.manifest();
+                let current = std::fs::read_to_string(&path)
+                    .map_err(|_| anyhow::anyhow!("no manifest at {}", path.display()))?;
+                let updated = patchbay_core::manifest::edit::remove(&current, &name)
+                    .map_err(|error| anyhow::anyhow!("{error}"))?;
+                patchbay_core::write_atomically(&path, updated.as_bytes())?;
+                if json {
+                    writeln!(
+                        out,
+                        "{}",
+                        serde_json::json!({ "removed": name, "manifest": path.display().to_string() })
+                    )?;
+                } else {
+                    writeln!(out, "Removed {name} from {}.", path.display())?;
+                }
+                reload(&home, secrets.as_ref(), out).await;
+            }
             Command::Version
             | Command::Help
             | Command::Wrong(_)
             | Command::Catalog(_)
             | Command::Skills(_)
-            | Command::Definitions(_) => {}
+            | Command::Definitions(_)
+            | Command::AuditApprovals
+            | Command::AuditApprove { .. }
+            | Command::AuditRevoke { .. }
+            | Command::Json(_) => {}
         }
         Ok(())
     }
@@ -634,11 +933,35 @@ mod tests {
                 server: "linear".to_string()
             })
         );
+        assert_eq!(
+            parse(&["restart", "linear"]),
+            Some(Command::Restart {
+                server: Some("linear".to_string())
+            })
+        );
+        assert_eq!(parse(&["restart"]), Some(Command::Restart { server: None }));
         assert!(matches!(
             parse(&["connect", "emacs"]),
             Some(Command::Wrong(_))
         ));
         assert!(matches!(parse(&["secret"]), Some(Command::Wrong(_))));
+    }
+
+    #[test]
+    fn json_flag_wraps_known_commands_and_leaves_bare_flag_to_the_app() {
+        assert_eq!(parse(&["--json"]), None);
+        assert_eq!(
+            parse(&["status", "--json"]),
+            Some(Command::Json(Box::new(Command::Status)))
+        );
+        assert_eq!(
+            parse(&["--json", "clients"]),
+            Some(Command::Json(Box::new(Command::Clients)))
+        );
+        assert!(matches!(
+            parse(&["skills", "list", "--json"]),
+            Some(Command::Json(_))
+        ));
     }
 
     #[test]

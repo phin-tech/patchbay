@@ -87,6 +87,11 @@ impl Home {
         self.config.join("catalog.json")
     }
 
+    /// Version-pinned audit approvals (`~/.config/patchbay/audit-approvals.json`), shared by the app, CLI, and Herdr mod.
+    pub fn audit_approvals(&self) -> PathBuf {
+        self.config.join("audit-approvals.json")
+    }
+
     /// Folder of shared service catalog JSON files (`~/.config/patchbay/catalogs/*.json`).
     pub fn catalogs(&self) -> PathBuf {
         self.config.join("catalogs")

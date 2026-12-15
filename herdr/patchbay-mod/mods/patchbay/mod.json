@@ -1,0 +1,13 @@
+{
+  "place": "none",
+  "title": "Patchbay",
+  "focusable": true,
+  "palette": [
+    {
+      "title": "Toggle Patchbay panel",
+      "command": "layout.toggle",
+      "args": { "id": "patchbay-panel" },
+      "words": "patchbay mcp servers skills agents instructions clients teams"
+    }
+  ]
+}

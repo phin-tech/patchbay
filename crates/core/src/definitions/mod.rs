@@ -790,6 +790,14 @@ impl Definition {
     pub fn managed(&self) -> bool {
         self.source.is_some()
     }
+
+    /// SHA-256 hex digest of the definition's first readable file, for detecting edits or updates.
+    pub fn content_hash(&self) -> Option<String> {
+        self.paths
+            .iter()
+            .find_map(|path| fs::read(path).ok())
+            .map(|bytes| sha(&bytes))
+    }
 }
 
 /// Every one of `kind`: those in the lock, then the person's own files in Claude Code's folder.

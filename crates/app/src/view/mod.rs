@@ -355,6 +355,7 @@ impl MainView {
             "servers.add-team" => self.start_editing(Editing::Team, window, cx),
             "teams.subscribe" => self.start_subscribing(false, window, cx),
             "teams.subscribe-litellm" => self.start_subscribing(true, window, cx),
+            "teams.init" => self.init_team_repo(window, cx),
             "teams.check" => self.check_teams(true, window, cx),
             "teams.review" => self.review_teams(window, cx),
             "servers.export" => self.start_export(window, cx),
@@ -397,7 +398,8 @@ impl MainView {
             ),
             "skills.update" => self.update_skills(None, window, cx),
             "skills.update-chosen" => self.update_chosen_skill(window, cx),
-            "skills.remove" => self.remove_chosen_skill(window, cx),
+            "skills.edit" => self.edit_chosen_skill(window, cx),
+            "skills.remove" => self.remove_chosen_skill(false, window, cx),
             "agents.add" => self.start_adding_definitions(Kind::Agent, window, cx),
             "agents.check" => self.check_definitions(
                 Kind::Agent,

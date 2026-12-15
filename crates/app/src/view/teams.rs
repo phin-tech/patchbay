@@ -55,6 +55,45 @@ pub enum Fetch {
 }
 
 impl MainView {
+    /// Prompts for a folder and initializes a new Patchbay team repository there.
+    pub(super) fn init_team_repo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let chosen = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(t!("Initialize Team Repository").into_owned().into()),
+        });
+        cx.spawn_in(window, async move |_this, cx| {
+            let Ok(Ok(Some(paths))) = chosen.await else {
+                return;
+            };
+            let Some(dir) = paths.into_iter().next() else {
+                return;
+            };
+            let result = cx
+                .background_executor()
+                .spawn(async move { patchbay_core::subscription::init_repo(&dir, None) })
+                .await;
+            let _ = cx.update(|window, cx| match result {
+                Ok(created) => {
+                    Toast::new(t!(
+                        "Initialized team repository “%{name}”",
+                        name = created.name
+                    ))
+                    .show(window, cx);
+                }
+                Err(error) => {
+                    Toast::error(t!(
+                        "Couldn't initialize team repository: %{error}",
+                        error = error.to_string()
+                    ))
+                    .show(window, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
     /// Shows fields for a team's repository in place of the chosen server.
     pub(super) fn start_subscribing(
         &mut self,

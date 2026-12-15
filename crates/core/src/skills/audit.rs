@@ -4,10 +4,13 @@
 //! It reads line by line for known shapes, so it finds the careless and the blatant and not the clever. No findings
 //! is not a clean bill of health, and a finding is not a verdict: it says where to look. Nothing is refused for one.
 
+use std::collections::BTreeMap;
+use std::io;
 use std::path::Path;
 use std::sync::LazyLock;
 
 use regex::Regex;
+use serde::{Deserialize, Serialize};
 
 use super::hash;
 
@@ -24,6 +27,70 @@ impl Severity {
             Severity::High => "high",
             Severity::Medium => "medium",
         }
+    }
+}
+
+/// One approved audit entry, pinned to the content hash that was reviewed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Approval {
+    pub hash: String,
+    pub approved_at: String,
+}
+
+/// Version-pinned audit approvals (`~/.config/patchbay/audit-approvals.json`).
+/// Approving an item clears its warnings only while its content hash matches; any update or edit re-flags it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Approvals {
+    #[serde(default)]
+    pub entries: BTreeMap<String, Approval>,
+}
+
+impl Approvals {
+    /// Reads approvals from `path`, returning empty if absent or unreadable.
+    pub fn read(path: &Path) -> Approvals {
+        std::fs::read_to_string(path)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default()
+    }
+
+    /// Writes approvals atomically to `path`.
+    pub fn write(&self, path: &Path) -> io::Result<()> {
+        let mut text =
+            serde_json::to_string_pretty(self).expect("audit approvals always serialize as JSON");
+        text.push('\n');
+        crate::write_atomically(path, text.as_bytes())
+    }
+
+    /// True only when `key` has an approval matching `hash`.
+    pub fn is_approved(&self, key: &str, hash: Option<&str>) -> bool {
+        let Some(hash) = hash else {
+            return false;
+        };
+        self.entries
+            .get(key)
+            .is_some_and(|entry| entry.hash == hash)
+    }
+
+    /// Records approval of `key` for `hash`.
+    pub fn approve(
+        &mut self,
+        key: impl Into<String>,
+        hash: impl Into<String>,
+        approved_at: impl Into<String>,
+    ) {
+        self.entries.insert(
+            key.into(),
+            Approval {
+                hash: hash.into(),
+                approved_at: approved_at.into(),
+            },
+        );
+    }
+
+    /// Removes approval for `key`.
+    pub fn revoke(&mut self, key: &str) -> bool {
+        self.entries.remove(key).is_some()
     }
 }
 

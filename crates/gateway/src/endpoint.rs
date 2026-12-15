@@ -7,7 +7,7 @@ use std::net::SocketAddr;
 use std::sync::Mutex as StdMutex;
 
 use axum::Json;
-use axum::extract::{Request, State};
+use axum::extract::{Path, Request, State};
 use axum::http::StatusCode;
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -133,6 +133,7 @@ pub async fn serve(gateway: Gateway, port: u16, token: String) -> anyhow::Result
             axum::Router::new()
                 .route("/patchbay/status", get(status))
                 .route("/patchbay/reload", post(reload))
+                .route("/patchbay/restart/{name}", post(restart))
                 .with_state(gateway.clone()),
         )
         .layer(middleware::from_fn(move |request: Request, next: Next| {
@@ -207,4 +208,15 @@ async fn reload(State(gateway): State<Gateway>) -> StatusCode {
     // What was just added (a secret, a sign-in) is tried at once, as the app's own Reload does.
     tokio::spawn(async move { gateway.start_all().await });
     StatusCode::NO_CONTENT
+}
+
+async fn restart(State(gateway): State<Gateway>, Path(name): Path<String>) -> Response {
+    match gateway.restart(&name).await {
+        Some(status) => (StatusCode::OK, Json(status)).into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            format!("there's no server called {name}"),
+        )
+            .into_response(),
+    }
 }
