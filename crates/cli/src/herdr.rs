@@ -37,10 +37,12 @@ pub enum Action {
         all: bool,
     },
     Verify(Vec<String>),
+    InstallSelf,
 }
 
 pub const USAGE: &str = "  mods add <source> [--name <name>…|'*'] [--list] [--merge-keys]
                             install Herdr mods from owner/repo, herdr.dev/mods/…, a git URL or a folder
+  mods install-self         install or update Patchbay's own bundled Herdr mod
   mods list [--all]|remove <name>…|check|update [name…]|audit [name…] [--all]|verify [name…]
   layouts …                 the same for Herdr layouts (~/.config/herdr-app/layouts/*.json)";
 
@@ -119,6 +121,17 @@ pub fn parse(kind: ArtifactKind, args: &[&str]) -> Result<Herdr, String> {
             }
             Action::Verify(rest(1))
         }
+        Some("install-self") => {
+            if kind == ArtifactKind::Layout {
+                return Err(
+                    "use `patchbay mods install-self` to install Patchbay's Herdr mod".into(),
+                );
+            }
+            if args.len() > 1 {
+                return Err(format!("mods install-self doesn't take {}", args[1]));
+            }
+            Action::InstallSelf
+        }
         Some(other) => return Err(format!("{word}s doesn't do {other}")),
         None => {
             return Err(format!(
@@ -147,6 +160,25 @@ impl Herdr {
     ) -> anyhow::Result<i32> {
         let kind = self.kind;
         match self.action {
+            Action::InstallSelf => {
+                let outcome = herdr::install_patchbay_mod(folders, &Stamp::now())?;
+                if json {
+                    writeln!(out, "{}", serde_json::to_string_pretty(&outcome)?)?;
+                } else {
+                    let verb = match outcome.status {
+                        herdr::BundledInstallStatus::Installed => "Installed",
+                        herdr::BundledInstallStatus::Updated => "Updated",
+                        herdr::BundledInstallStatus::AlreadyUpToDate => "Already up to date:",
+                    };
+                    writeln!(
+                        out,
+                        "{verb} Patchbay Herdr mod ({}) at {}",
+                        outcome.version,
+                        outcome.path.display()
+                    )?;
+                }
+                Ok(0)
+            }
             Action::Add {
                 source,
                 names,

@@ -96,6 +96,21 @@ final class HerdrModel {
         }
     }
 
+    func installPatchbayMod(app: AppModel) async {
+        isWorking = true
+        bannerError = nil
+        defer { isWorking = false }
+        do {
+            let summary = try await app.engine.installPatchbayHerdrMod()
+            await reload(using: app)
+            select("mod:patchbay")
+            await app.refreshOverview()
+            app.showToast(summary)
+        } catch {
+            bannerError = error.localizedDescription
+        }
+    }
+
     func checkUpdates(app: AppModel) async {
         isWorking = true
         bannerError = nil
@@ -205,6 +220,10 @@ extension Engine {
     @concurrent func removeHerdrItem(kind: HerdrKind, name: String) async throws -> String {
         try core.removeHerdrItem(kind: kind, name: name)
     }
+
+    @concurrent func installPatchbayHerdrMod() async throws -> String {
+        try core.installPatchbayHerdrMod()
+    }
 }
 
 @MainActor
@@ -219,6 +238,17 @@ enum HerdrCommandSet {
         ) { context in
             context.model.place = .herdr
             context.model.herdr.activeSheet = .addSource
+        },
+        AppCommand(
+            id: "herdr.install-patchbay",
+            name: "Install Patchbay Herdr Mod",
+            place: MenuPlace(spot: .herdr, section: 0),
+            keywords: ["install", "herdr", "mod", "plugin", "patchbay", "self", "bundled"],
+            symbol: "square.and.arrow.down",
+            isEnabled: { !$0.model.herdr.isWorking }
+        ) { context in
+            context.model.place = .herdr
+            Task { await context.model.herdr.installPatchbayMod(app: context.model) }
         },
         AppCommand(
             id: "herdr.check-updates",

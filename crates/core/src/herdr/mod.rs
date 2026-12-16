@@ -21,6 +21,7 @@ use crate::skills::source::{Kind as SourceKind, Source};
 use crate::skills::{SkillsError, Stamp, folder_hash};
 
 pub mod audit;
+pub mod bundled;
 pub mod check;
 pub mod discover;
 pub mod keys;
@@ -31,6 +32,10 @@ pub mod validate;
 mod tests;
 
 pub use audit::{AuditReport, Capabilities, ModFinding, ModRule, ModSeverity, approval_key};
+pub use bundled::{
+    BUNDLED_SOURCE_TYPE, BundledInstallOutcome, BundledInstallStatus, PATCHBAY_MOD_NAME,
+    install_patchbay_mod, patchbay_mod_hash,
+};
 pub use check::{CheckOutcome, find_binary};
 pub use discover::{Discovered, FoundLayout, FoundMod};
 pub use keys::{KeyBinding, KeyConflict, KeysDiff};
@@ -795,6 +800,27 @@ pub fn check_updates(folders: &Folders) -> Result<Checked, HerdrError> {
     }
 
     for ((url, reference, source_type), entries) in by_source {
+        if source_type == BUNDLED_SOURCE_TYPE {
+            if let Ok(new_hash) = patchbay_mod_hash() {
+                let version = crate::version().to_string();
+                for (art_kind, name, entry) in entries {
+                    if art_kind == ArtifactKind::Mod
+                        && name == PATCHBAY_MOD_NAME
+                        && new_hash != entry.hash
+                    {
+                        checked.updates.push(Update {
+                            kind: ArtifactKind::Mod,
+                            name,
+                            source: entry.source,
+                            commit: Some(version.clone()),
+                            new_hash: new_hash.clone(),
+                            audit: AuditReport::default(),
+                        });
+                    }
+                }
+            }
+            continue;
+        }
         let kind = match source_type.as_str() {
             "github" => SourceKind::Github,
             "gitlab" => SourceKind::Gitlab,
@@ -889,6 +915,19 @@ pub fn update(
             ArtifactKind::Layout => lock.layouts.get(&upd.name).cloned(),
         };
         let Some(entry) = entry else { continue };
+        if entry.source_type == BUNDLED_SOURCE_TYPE
+            && upd.kind == ArtifactKind::Mod
+            && upd.name == PATCHBAY_MOD_NAME
+        {
+            match install_patchbay_mod(folders, stamp) {
+                Ok(_) => {
+                    lock = HerdrLock::read(&folders.lock)?;
+                    applied.push(upd);
+                }
+                Err(error) => failed.push((upd.name.clone(), error.to_string())),
+            }
+            continue;
+        }
         let source = Source {
             kind: match entry.source_type.as_str() {
                 "github" => SourceKind::Github,

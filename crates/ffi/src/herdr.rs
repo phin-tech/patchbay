@@ -531,6 +531,29 @@ impl Core {
         self.bump_tick();
         Ok(format!("Removed {name}"))
     }
+
+    /// Installs or updates Patchbay's own bundled Herdr mod into `~/.config/herdr-app/mods/patchbay/`.
+    pub fn install_patchbay_herdr_mod(&self) -> Result<String, FfiError> {
+        let settings = Settings::load(&self.home.settings());
+        let folders = self.herdr_folders(&settings);
+        let outcome = herdr::install_patchbay_mod(&folders, &Stamp::now())?;
+        self.bump_tick();
+        let message = match outcome.status {
+            herdr::BundledInstallStatus::Installed => {
+                format!("Installed Patchbay Herdr mod ({})", outcome.version)
+            }
+            herdr::BundledInstallStatus::Updated => {
+                format!("Updated Patchbay Herdr mod to {}", outcome.version)
+            }
+            herdr::BundledInstallStatus::AlreadyUpToDate => {
+                format!(
+                    "Patchbay Herdr mod ({}) is already up to date",
+                    outcome.version
+                )
+            }
+        };
+        Ok(message)
+    }
 }
 
 impl Core {

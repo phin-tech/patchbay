@@ -374,3 +374,56 @@ fn verify_mod_runs_herdr_app_check_binary_and_captures_output() {
 
     let _ = fs::remove_dir_all(&home);
 }
+
+#[test]
+fn install_patchbay_mod_writes_bundled_files_and_refuses_to_overwrite_unmanaged_or_edited() {
+    use super::{BundledInstallStatus, PATCHBAY_MOD_NAME, install_patchbay_mod};
+
+    let home = temp_dir("bundled-self");
+    let folders = Folders::new(&home);
+    let stamp = Stamp::now();
+
+    let first = install_patchbay_mod(&folders, &stamp).unwrap();
+    assert_eq!(first.status, BundledInstallStatus::Installed);
+    assert_eq!(first.name, PATCHBAY_MOD_NAME);
+    assert!(folders.mods_dir().join("patchbay/mod.json").is_file());
+    assert!(folders.mods_dir().join("patchbay/main.js").is_file());
+
+    let items = list(&folders);
+    let patchbay_item = items
+        .mods
+        .iter()
+        .find(|item| item.name == PATCHBAY_MOD_NAME)
+        .expect("patchbay mod is listed");
+    assert_eq!(patchbay_item.keeper, Keeper::Managed);
+    assert!(!patchbay_item.edited);
+
+    // Re-running with no changes is a no-op.
+    let second = install_patchbay_mod(&folders, &stamp).unwrap();
+    assert_eq!(second.status, BundledInstallStatus::AlreadyUpToDate);
+
+    // Local edits are never overwritten.
+    write(
+        &folders.mods_dir().join("patchbay/main.js"),
+        "// user edit\n",
+    );
+    assert!(matches!(
+        install_patchbay_mod(&folders, &stamp),
+        Err(HerdrError::Edited(_))
+    ));
+
+    // Unmanaged folder with the same name is left alone.
+    let unmanaged_home = temp_dir("bundled-unmanaged");
+    let unmanaged_folders = Folders::new(&unmanaged_home);
+    write(
+        &unmanaged_folders.mods_dir().join("patchbay/main.js"),
+        "// custom\n",
+    );
+    assert!(matches!(
+        install_patchbay_mod(&unmanaged_folders, &stamp),
+        Err(HerdrError::NotOurs(_))
+    ));
+
+    let _ = fs::remove_dir_all(&home);
+    let _ = fs::remove_dir_all(&unmanaged_home);
+}

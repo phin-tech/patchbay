@@ -16,15 +16,26 @@ struct HerdrWorkspaceView: View {
             if let item = herdr.selectedItem {
                 HerdrDetailView(item: item, model: model, herdr: herdr)
             } else {
-                ContentUnavailableView(
-                    model.filterText.isEmpty ? "No Herdr Mods or Layouts Yet" : "No Matches",
-                    systemImage: "square.grid.2x2",
-                    description: Text(
+                ContentUnavailableView {
+                    Label(
+                        model.filterText.isEmpty ? "No Herdr Mods or Layouts Yet" : "No Matches",
+                        systemImage: "square.grid.2x2"
+                    )
+                } description: {
+                    Text(
                         model.filterText.isEmpty
-                            ? "Install Herdr mods or layouts from GitHub, herdr.dev, a git URL, or a local folder."
+                            ? "Install Patchbay's own Herdr mod, or add mods and layouts from GitHub, herdr.dev, a git URL, or a local folder."
                             : "Clear or adjust the toolbar filter."
                     )
-                )
+                } actions: {
+                    if model.filterText.isEmpty {
+                        Button("Install Patchbay Herdr Mod") {
+                            Task { await herdr.installPatchbayMod(app: model) }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(herdr.isWorking)
+                    }
+                }
             }
         }
         .sheet(item: $herdr.activeSheet) { sheet in
