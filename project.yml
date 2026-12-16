@@ -6,8 +6,8 @@ options:
     macOS: "15.0"
 settings:
   base:
-    MARKETING_VERSION: "0.5.2"
-    CURRENT_PROJECT_VERSION: "15"
+    MARKETING_VERSION: "0.5.3"
+    CURRENT_PROJECT_VERSION: "16"
 packages:
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
