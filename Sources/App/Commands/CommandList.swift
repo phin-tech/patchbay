@@ -7,7 +7,7 @@ import SwiftUI
 @MainActor
 enum AppCommands {
     static var all: [AppCommand] {
-        app + file + edit + viewTop + view + servers + clients + library + help
+        app + file + edit + viewTop + view + servers + clients + library + herdr + help
     }
 
     static func command(_ id: String) -> AppCommand? {
@@ -300,6 +300,12 @@ enum AppCommands {
         LibraryCommands.all
     }
 
+    // MARK: Herdr menu (Mods & Layouts)
+
+    static var herdr: [AppCommand] {
+        HerdrCommands.all
+    }
+
     // MARK: Help menu
 
     static let help: [AppCommand] = [
@@ -362,5 +368,12 @@ enum ClientCommands {
 enum LibraryCommands {
     static var all: [AppCommand] {
         LibraryCommandSet.commands
+    }
+}
+
+@MainActor
+enum HerdrCommands {
+    static var all: [AppCommand] {
+        HerdrCommandSet.commands
     }
 }

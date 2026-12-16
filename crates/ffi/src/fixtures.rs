@@ -375,4 +375,3 @@ fn seed_definitions(home: &Path) {
         "Every bug fix comes with a test that failed before it.\n",
     );
 }
-

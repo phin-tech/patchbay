@@ -18,6 +18,7 @@ enum Place: String, CaseIterable, Hashable, Identifiable {
     case skills = "skills"
     case agents = "agents"
     case instructions = "instructions"
+    case herdr = "herdr"
 
     var id: String { rawValue }
 
@@ -29,6 +30,7 @@ enum Place: String, CaseIterable, Hashable, Identifiable {
         case .skills: "Skills"
         case .agents: "Agents"
         case .instructions: "Instructions"
+        case .herdr: "Herdr"
         }
     }
 
@@ -40,13 +42,14 @@ enum Place: String, CaseIterable, Hashable, Identifiable {
         case .skills: "book.closed"
         case .agents: "person.crop.rectangle"
         case .instructions: "list.bullet.rectangle.portrait"
+        case .herdr: "square.grid.2x2"
         }
     }
 
     var group: PlaceGroup {
         switch self {
         case .patchBay, .servers, .clients: .gateway
-        case .skills, .agents, .instructions: .library
+        case .skills, .agents, .instructions, .herdr: .library
         }
     }
 
@@ -58,6 +61,7 @@ enum Place: String, CaseIterable, Hashable, Identifiable {
         case .skills: "Filter skills"
         case .agents: "Filter agents"
         case .instructions: "Filter instructions"
+        case .herdr: "Filter mods and layouts"
         }
     }
 }
@@ -87,6 +91,7 @@ final class AppModel {
     let servers = ServersModel()
     let clients = ClientsModel()
     let library = LibraryModel()
+    let herdr = HerdrModel()
     let rack = PatchBayModel()
     let engine: Engine
     let undoManager = UndoManager()
@@ -131,6 +136,7 @@ final class AppModel {
         await servers.reload(using: self)
         await clients.reload(using: self)
         await library.reload(using: self)
+        await herdr.reload(using: self)
         await rack.reload(using: self)
         if !Driver.isDriving {
             syncGlobalHotkey(loadedSettings.hotkey)
@@ -206,6 +212,7 @@ final class AppModel {
         await servers.reload(using: self)
         await clients.reload(using: self)
         await library.reload(using: self)
+        await herdr.reload(using: self)
         await rack.reload(using: self)
         CommandMenus.refresh()
     }
@@ -230,6 +237,7 @@ final class AppModel {
         await servers.reload(using: self)
         await clients.reload(using: self)
         await library.reload(using: self)
+        await herdr.reload(using: self)
         await rack.reload(using: self)
         await onReloadSlices?()
         CommandMenus.refresh()
@@ -248,6 +256,7 @@ final class AppModel {
         case .skills: Int(overview.skillsAttention)
         case .agents: Int(overview.agentsAttention)
         case .instructions: Int(overview.instructionsAttention)
+        case .herdr: Int(overview.herdrAttention)
         }
     }
 
@@ -258,6 +267,7 @@ final class AppModel {
                 + overview.skillsAttention
                 + overview.agentsAttention
                 + overview.instructionsAttention
+                + overview.herdrAttention
         )
     }
 
@@ -268,6 +278,7 @@ final class AppModel {
         case .skills: !library.skills.isEmpty
         case .agents: !library.agents.isEmpty
         case .instructions: !library.instructions.isEmpty
+        case .herdr: !herdr.items.isEmpty
         default: hasAdjacentItems?() ?? false
         }
     }
@@ -279,6 +290,7 @@ final class AppModel {
         case .skills: library.selectAdjacent(delta, for: .skill)
         case .agents: library.selectAdjacent(delta, for: .agent)
         case .instructions: library.selectAdjacent(delta, for: .instruction)
+        case .herdr: herdr.selectAdjacent(delta)
         default: onSelectAdjacent?(delta)
         }
     }
@@ -316,6 +328,7 @@ final class AppModel {
         palette.close()
         servers.activeSheet = nil
         library.activeSheet = nil
+        herdr.activeSheet = nil
         onCloseActiveSheets?()
     }
 

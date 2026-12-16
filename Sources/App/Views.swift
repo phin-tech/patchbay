@@ -75,6 +75,7 @@ struct RootView: View {
                 await model.servers.reload(using: model)
                 await model.clients.reload(using: model)
                 await model.library.reload(using: model)
+                await model.herdr.reload(using: model)
                 await model.rack.reload(using: model)
             }
         }
@@ -84,6 +85,7 @@ struct RootView: View {
                 case .servers: await model.servers.reload(using: model)
                 case .clients: await model.clients.reload(using: model)
                 case .skills, .agents, .instructions: await model.library.reload(using: model)
+                case .herdr: await model.herdr.reload(using: model)
                 case .patchBay: break
                 }
             }
@@ -215,6 +217,8 @@ struct PrimaryToolbarActions: View {
             if AppCommands.command("instructions.add") != nil {
                 CommandButton(id: "instructions.add", model: model, title: "Add Instructions", symbol: "plus")
             }
+        case .herdr:
+            CommandButton(id: "herdr.add", model: model, title: "Add Herdr Mods or Layouts", symbol: "plus")
         }
     }
 }
@@ -246,7 +250,7 @@ struct SidebarColumn: View {
                 }
             }
             Section("Library") {
-                ForEach([Place.skills, .agents, .instructions]) { place in
+                ForEach([Place.skills, .agents, .instructions, .herdr]) { place in
                     SidebarRow(place: place, badge: model.attentionBadge(for: place))
                 }
             }
@@ -291,6 +295,8 @@ struct WorkspaceColumn: View {
                     LibraryContainerView(model: model, kind: .agents)
                 case .instructions:
                     LibraryContainerView(model: model, kind: .instructions)
+                case .herdr:
+                    HerdrContainerView(model: model)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

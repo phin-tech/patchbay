@@ -94,6 +94,34 @@ enum DriverClientsLibrary {
                 "\(item.name) unapproved findings is \(item.unapprovedFindingCount), expected \(expected)"
             )
 
+        case "herdr-select":
+            let parts = rest.split(separator: " ", maxSplits: 1).map(String.init)
+            guard parts.count == 2 else { return probe.fail("herdr-select <mod|layout> <name>") }
+            let kind: HerdrKind = parts[0] == "layout" ? .layout : .mod
+            await model.herdr.reload(using: model)
+            guard let found = model.herdr.items.first(where: { $0.kind == kind && $0.name == parts[1] }) else {
+                return probe.fail("no herdr \(parts[0]) named \(parts[1])")
+            }
+            model.herdr.select(found.id)
+            try? await Task.sleep(for: .milliseconds(250))
+
+        case "herdr-approve":
+            guard let item = model.herdr.selectedItem else {
+                return probe.fail("no selected herdr item to approve")
+            }
+            await model.herdr.approveAudit(item: item, app: model)
+            try? await Task.sleep(for: .milliseconds(250))
+
+        case "expect-herdr-warnings":
+            guard let item = model.herdr.selectedItem else {
+                return probe.fail("no selected herdr item")
+            }
+            let expected = Int(rest) ?? -1
+            probe.check(
+                Int(item.unapprovedWarningCount) == expected,
+                "\(item.name) unapproved warnings is \(item.unapprovedWarningCount), expected \(expected)"
+            )
+
         default:
             return nil
         }

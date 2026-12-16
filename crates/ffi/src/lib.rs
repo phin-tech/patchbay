@@ -22,6 +22,7 @@ use patchbay_gateway::{Gateway, Status, gateway_token};
 mod cli_install;
 pub mod clients;
 pub mod fixtures;
+pub mod herdr;
 mod hotkey;
 pub mod library;
 mod links;
@@ -36,6 +37,10 @@ pub use cli_install::{CliInstallState, CliInstallStatus, cli_install_state, inst
 pub use clients::{
     ClientLayoutMode, ClientProfileMode, ClientReachKind, ClientRowView, ClientsSnapshotView,
     ProfileOptionView,
+};
+pub use herdr::{
+    HerdrCheckOutcomeView, HerdrDiscoveredItemView, HerdrItemView, HerdrKeeper, HerdrKind,
+    HerdrUpdateView, HerdrValidationIssueView,
 };
 pub use hotkey::{Hotkey, hotkey_from, read_hotkey};
 pub use library::{
@@ -85,6 +90,8 @@ pub enum FfiError {
     #[error(transparent)]
     Definitions(#[from] patchbay_core::definitions::DefinitionsError),
     #[error(transparent)]
+    Herdr(#[from] patchbay_core::herdr::HerdrError),
+    #[error(transparent)]
     Catalog(#[from] patchbay_core::catalog::CatalogError),
     #[error("{0}")]
     Other(String),
@@ -109,6 +116,8 @@ pub struct GatewayOverview {
     pub agents_attention: u32,
     /// Actionable badge for `Instructions`: instructions with unapproved audit findings.
     pub instructions_attention: u32,
+    /// Actionable badge for `Herdr`: non-shipped mods/layouts with unapproved warnings or validation errors.
+    pub herdr_attention: u32,
     /// Number of clients currently connected to the gateway (for first-launch Welcome check).
     pub connected_clients: u32,
     /// Monotonic counter incremented whenever gateway statuses or pending updates change.
@@ -313,6 +322,7 @@ impl Core {
         let agents_attention = count_def_findings(patchbay_core::definitions::Kind::Agent);
         let instructions_attention =
             count_def_findings(patchbay_core::definitions::Kind::Instruction);
+        let herdr_attention = self.count_herdr_attention(&settings, &approvals);
 
         let connected_clients = Client::ALL
             .iter()
@@ -342,6 +352,7 @@ impl Core {
             skills_attention,
             agents_attention,
             instructions_attention,
+            herdr_attention,
             connected_clients,
             change_tick,
         }
@@ -533,6 +544,8 @@ mod tests {
         assert_eq!(overview.skills_attention, 1);
         assert_eq!(overview.agents_attention, 1);
         assert_eq!(overview.instructions_attention, 0);
+        // pr-sidebar mod contains unapproved RunsProgram findings.
+        assert_eq!(overview.herdr_attention, 1);
         let _ = std::fs::remove_dir_all(&folder);
     }
 

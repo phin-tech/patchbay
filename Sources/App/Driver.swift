@@ -266,6 +266,7 @@ enum DriverSliceHooks {
             || word.hasPrefix("team-") || word.hasPrefix("expect-team")
             || word.hasPrefix("client-") || word.hasPrefix("expect-client")
             || word.hasPrefix("lib-") || word.hasPrefix("expect-lib")
+            || word.hasPrefix("herdr-") || word.hasPrefix("expect-herdr")
             || word.hasPrefix("rack-") || word.hasPrefix("expect-rack")
             || word.hasPrefix("ui-") || word.hasPrefix("expect-ui-")
     }

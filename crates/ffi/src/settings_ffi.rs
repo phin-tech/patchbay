@@ -49,6 +49,10 @@ pub struct SettingsView {
     pub settings_path: String,
     pub manifest_path: String,
     pub store_path: String,
+    pub herdr_home: Option<String>,
+    pub herdr_app_bin: Option<String>,
+    pub default_herdr_home: String,
+    pub resolved_herdr_bin: Option<String>,
 }
 
 /// Per-client skills folder override shown in Settings › Paths.
@@ -72,6 +76,9 @@ impl Core {
     pub fn load_settings(&self) -> SettingsView {
         let settings = Settings::load(&self.home.settings());
         let folders = self.skill_folders(&settings);
+        let herdr_folders = self.herdr_folders(&settings);
+        let default_herdr_home = self.tilde_path(&self.client_home.join(".config/herdr-app"));
+        let resolved_herdr_bin = herdr_folders.binary().map(|p| self.tilde_path(&p));
         SettingsView {
             appearance: settings.appearance.into(),
             text_scale: settings.text_scale,
@@ -85,6 +92,10 @@ impl Core {
             settings_path: self.tilde_path(&self.home.settings()),
             manifest_path: self.tilde_path(&self.home.manifest()),
             store_path: self.tilde_path(&folders.store()),
+            herdr_home: settings.herdr_home,
+            herdr_app_bin: settings.herdr_app_bin,
+            default_herdr_home,
+            resolved_herdr_bin,
         }
     }
 
@@ -100,6 +111,16 @@ impl Core {
         settings.patch_bay_servers = updated.patch_bay_servers;
         settings.patch_bay_skills = updated.patch_bay_skills;
         settings.check_teams = updated.check_teams;
+        settings.herdr_home = updated
+            .herdr_home
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .map(|s| self.tilde_path(&PathBuf::from(s)));
+        settings.herdr_app_bin = updated
+            .herdr_app_bin
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .map(|s| self.tilde_path(&PathBuf::from(s)));
         settings
             .save(&self.home.settings())
             .map_err(|e| FfiError::Other(e.to_string()))?;

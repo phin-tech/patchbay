@@ -18,9 +18,9 @@ rm -rf "$app"
 ) >&2
 xcodegen generate --quiet >&2
 pkg_flags=()
-[[ -d build/SourcePackages ]] && pkg_flags=(-disableAutomaticPackageResolution)
+[[ -f build/SourcePackages/workspace-state.json && -f Patchbay.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved ]] && pkg_flags=(-disableAutomaticPackageResolution)
 if ! xcodebuild -project Patchbay.xcodeproj -scheme Patchbay -configuration "$configuration" \
-    -derivedDataPath build "${pkg_flags[@]}" ENABLE_HARDENED_RUNTIME=NO -quiet build >"$log" 2>&1; then
+    -derivedDataPath build ${pkg_flags[@]+"${pkg_flags[@]}"} ENABLE_HARDENED_RUNTIME=NO -quiet build >"$log" 2>&1; then
     grep -E '^/.*: error:' "$log" | sort -u >&2 || tail -30 "$log" >&2
     echo "The build failed; full log in $log." >&2
     exit 1

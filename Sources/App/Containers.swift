@@ -41,6 +41,14 @@ struct LibraryContainerView: View {
     }
 }
 
+struct HerdrContainerView: View {
+    let model: AppModel
+
+    var body: some View {
+        HerdrWorkspaceView(model: model, herdr: model.herdr)
+    }
+}
+
 struct SettingsContainerView: View {
     let model: AppModel
 

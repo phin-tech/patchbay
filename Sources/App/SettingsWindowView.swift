@@ -187,6 +187,70 @@ struct SettingsWindowView: View {
                 }
             }
 
+            Section("Herdr") {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Herdr Folder")
+                            .font(.system(size: 13, weight: .medium))
+                        Text(verbatim: model.settings?.herdrHome ?? model.settings?.defaultHerdrHome ?? "~/.config/herdr-app")
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundStyle(model.settings?.herdrHome != nil ? .primary : .secondary)
+                            .textSelection(.enabled)
+                    }
+                    Spacer()
+                    if model.settings?.herdrHome != nil {
+                        Button("Reset") {
+                            Task {
+                                await model.updateSettings { $0.herdrHome = nil }
+                                await model.herdr.reload(using: model)
+                                await model.refreshOverview()
+                            }
+                        }
+                        .controlSize(.small)
+                    }
+                    Button("Choose…") {
+                        chooseHerdrPath(directories: true) { path in
+                            Task {
+                                await model.updateSettings { $0.herdrHome = path }
+                                await model.herdr.reload(using: model)
+                                await model.refreshOverview()
+                            }
+                        }
+                    }
+                    .controlSize(.small)
+                }
+
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("herdr-app Binary")
+                            .font(.system(size: 13, weight: .medium))
+                        Text(verbatim: model.settings?.herdrAppBin ?? model.settings?.resolvedHerdrBin ?? "Not found")
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundStyle(model.settings?.herdrAppBin != nil ? .primary : .secondary)
+                            .textSelection(.enabled)
+                    }
+                    Spacer()
+                    if model.settings?.herdrAppBin != nil {
+                        Button("Reset") {
+                            Task {
+                                await model.updateSettings { $0.herdrAppBin = nil }
+                                await model.herdr.reload(using: model)
+                            }
+                        }
+                        .controlSize(.small)
+                    }
+                    Button("Choose…") {
+                        chooseHerdrPath(directories: false) { path in
+                            Task {
+                                await model.updateSettings { $0.herdrAppBin = path }
+                                await model.herdr.reload(using: model)
+                            }
+                        }
+                    }
+                    .controlSize(.small)
+                }
+            }
+
             Section("Client Skills Folders") {
                 ForEach(skillFolders, id: \.slug) { row in
                     HStack {
@@ -248,6 +312,21 @@ struct SettingsWindowView: View {
         guard let exe = Bundle.main.executableURL?.path(percentEncoded: false) else { return }
         let home = await model.engine.clientHomePath()
         cliState = await model.engine.cliState(binary: exe, home: home)
+    }
+
+    private func chooseHerdrPath(directories: Bool, onChoose: @escaping @MainActor (String) -> Void) {
+        guard !Driver.isDriving else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = directories
+        panel.canChooseFiles = !directories
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose"
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            MainActor.assumeIsolated {
+                onChoose(url.path(percentEncoded: false))
+            }
+        }
     }
 }
 

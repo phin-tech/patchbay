@@ -25,6 +25,7 @@ struct AppCommandMenus: Commands {
         CommandMenu("Servers") { CommandMenuContent(spot: .servers, model: model) }
         CommandMenu("Clients") { CommandMenuContent(spot: .clients, model: model) }
         CommandMenu("Library") { CommandMenuContent(spot: .library, model: model) }
+        CommandMenu("Herdr") { CommandMenuContent(spot: .herdr, model: model) }
         CommandGroup(replacing: .help) { CommandMenuContent(spot: .help, model: model) }
     }
 }

@@ -204,6 +204,8 @@ impl Core {
         let _ = subscription::install_skills(&skill_folders, &pending, &now);
         let def_folders = self.definition_folders();
         let _ = subscription::install_definitions(&def_folders, &pending, &now);
+        let herdr_folders = self.herdr_folders(&settings);
+        let _ = subscription::install_herdr(&herdr_folders, &pending, &now);
 
         self.reload_and_start();
         Ok(format!("Accepted {}", pending.name))

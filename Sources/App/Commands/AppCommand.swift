@@ -13,6 +13,7 @@ enum MenuSpot: String, CaseIterable {
     case servers
     case clients
     case library
+    case herdr
     case help
 
     var title: String {
@@ -24,6 +25,7 @@ enum MenuSpot: String, CaseIterable {
         case .servers: "Servers"
         case .clients: "Clients"
         case .library: "Library"
+        case .herdr: "Herdr"
         case .help: "Help"
         }
     }
