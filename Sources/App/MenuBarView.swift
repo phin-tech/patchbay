@@ -68,8 +68,10 @@ struct MenuBarMenuView: View {
             Task { await model.checkTeamUpdates() }
         }
 
-        let hotkeySuffix = model.settings.flatMap {
-            $0.hotkey.isEmpty ? nil : " (\($0.hotkey))"
+        let hotkeySuffix = model.settings.flatMap { settings -> String? in
+            guard !settings.hotkey.isEmpty else { return nil }
+            let formatted = readHotkey(text: settings.hotkey)?.said ?? settings.hotkey
+            return " (\(formatted))"
         } ?? ""
         Button("Open Patchbay\(hotkeySuffix)") {
             openMainAndSelect {}
@@ -90,6 +92,7 @@ struct MenuBarMenuView: View {
     }
 
     private func openMainAndSelect(_ action: @MainActor () -> Void) {
+        NSApp.setActivationPolicy(.regular)
         action()
         openWindow(id: "main")
         NSApp.activate()
@@ -98,13 +101,26 @@ struct MenuBarMenuView: View {
 
 struct MenuBarStatusLabel: View {
     let model: AppModel
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         let count = model.totalAttentionCount
-        if count > 0 {
-            Label("\(count)", systemImage: "cable.connector.horizontal")
-        } else {
-            Image(systemName: "cable.connector.horizontal")
+        Group {
+            if count > 0 {
+                Label("\(count)", systemImage: "cable.connector.horizontal")
+            } else {
+                Image(systemName: "cable.connector.horizontal")
+            }
+        }
+        .task {
+            if CommandActions.openMainWindow == nil {
+                CommandActions.openMainWindow = { openWindow(id: "main") }
+            }
+            if CommandActions.openSettings == nil {
+                CommandActions.openSettings = { openSettings() }
+            }
+            await model.initialLoad()
         }
     }
 }

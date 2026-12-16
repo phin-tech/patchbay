@@ -59,14 +59,16 @@ struct SettingsWindowView: View {
 
                 LabeledContent("Global shortcut") {
                     HotkeyRecorderField(
-                        current: model.settings?.hotkey ?? "ctrl-opt-cmd-space",
+                        current: model.settings?.hotkey ?? "ctrl+alt+super+Space",
                         onSave: { recorded in
+                            let status = model.syncGlobalHotkey(recorded)
+                            guard status == noErr else {
+                                return GlobalHotkey.describeFailure(status)
+                            }
                             Task {
                                 await model.updateSettings { $0.hotkey = recorded }
-                                if let parsed = readHotkey(text: recorded), !Driver.isDriving {
-                                    _ = GlobalHotkey.shared.register(parsed)
-                                }
                             }
+                            return nil
                         }
                     )
                 }
@@ -261,23 +263,86 @@ private extension Engine {
 
 private struct HotkeyRecorderField: View {
     let current: String
-    let onSave: (String) -> Void
-    @State private var text = ""
+    let onSave: (String) -> String?
+    @State private var recording = false
+    @State private var errorMessage: String?
+    @State private var monitor: Any?
+
+    private var formattedCurrent: String {
+        readHotkey(text: current)?.said ?? current
+    }
 
     var body: some View {
-        HStack(spacing: 6) {
-            TextField("", text: $text, prompt: Text("ctrl-opt-cmd-space"))
-                .labelsHidden()
-                .font(.system(size: 12, design: .monospaced))
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 190)
-                .onSubmit { onSave(text) }
-            Button("Apply") {
-                onSave(text)
+        VStack(alignment: .trailing, spacing: 4) {
+            HStack(spacing: 8) {
+                Text(verbatim: recording ? "Press shortcut… (Esc to cancel)" : formattedCurrent)
+                    .font(.system(size: 12, weight: .medium, design: .monospaced))
+                    .foregroundStyle(recording ? Color.accentColor : .primary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Color(nsColor: .quaternarySystemFill), in: RoundedRectangle(cornerRadius: 6))
+                Button(recording ? "Cancel" : "Record Shortcut…") {
+                    if recording {
+                        stopRecording()
+                    } else {
+                        startRecording()
+                    }
+                }
+                .controlSize(.small)
             }
-            .controlSize(.small)
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.system(size: 11))
+                    .foregroundStyle(StatusPalette.danger)
+            }
         }
-        .onAppear { text = current }
-        .onChange(of: current) { _, next in text = next }
+        .onDisappear {
+            stopRecording()
+        }
+    }
+
+    private func startRecording() {
+        stopRecording()
+        errorMessage = nil
+        recording = true
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            MainActor.assumeIsolated {
+                handleRecordedEvent(event)
+            }
+            return nil
+        }
+    }
+
+    private func handleRecordedEvent(_ event: NSEvent) {
+        if event.keyCode == 53 {
+            stopRecording()
+            return
+        }
+        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let hasPrimaryMod = mods.contains(.control) || mods.contains(.option) || mods.contains(.command)
+        guard hasPrimaryMod else {
+            errorMessage = "Include ⌃, ⌥, or ⌘ in a global shortcut."
+            return
+        }
+        guard let written = hotkeyFrom(
+            keyCode: UInt32(event.keyCode),
+            control: mods.contains(.control),
+            option: mods.contains(.option),
+            shift: mods.contains(.shift),
+            command: mods.contains(.command)
+        ) else {
+            errorMessage = "That key can’t be used as a global shortcut."
+            return
+        }
+        stopRecording()
+        errorMessage = onSave(written)
+    }
+
+    private func stopRecording() {
+        recording = false
+        if let monitor {
+            NSEvent.removeMonitor(monitor)
+        }
+        monitor = nil
     }
 }

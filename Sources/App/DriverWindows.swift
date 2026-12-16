@@ -9,6 +9,7 @@ import SwiftUI
 enum DriverWindows {
     private static var observer: CFRunLoopObserver?
     private static var watching: [NSObjectProtocol] = []
+    static var drivenMain: NSWindow?
     static var drivenWelcome: NSWindow?
 
     static func install() {
@@ -58,6 +59,37 @@ enum DriverWindows {
         }
         window.ignoresMouseEvents = true
         window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000 + window.frame.height))
+    }
+
+    static func ensureMainWindow(_ model: AppModel) {
+        let hasMain = NSApp.windows.contains { win in
+            win.title == "Patchbay" || win.identifier?.rawValue.contains("main") == true
+        }
+        guard !hasMain, drivenMain == nil else { return }
+        if let openMain = CommandActions.openMainWindow {
+            openMain()
+            return
+        }
+        let window = NSWindow(
+            contentRect: NSRect(x: -20_000, y: -20_000, width: 1120, height: 720),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Patchbay"
+        window.identifier = NSUserInterfaceItemIdentifier("main-driven")
+        window.alphaValue = 0
+        window.isReleasedWhenClosed = false
+        window.ignoresMouseEvents = true
+        window.contentView = NSHostingView(
+            rootView: RootView(model: model)
+                .frame(minWidth: 760, minHeight: 520)
+                .background(Driver(model: model))
+                .commandWindow(model)
+        )
+        window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+        window.makeKey()
+        drivenMain = window
     }
 
     static func welcome(_ model: AppModel) -> NSWindow {

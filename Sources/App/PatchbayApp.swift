@@ -24,7 +24,11 @@ enum PatchbayEntry {
 
 struct PatchbayApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @State private var model = AppModel()
+    @State private var model: AppModel = {
+        let created = AppModel()
+        AppLinks.wire(created)
+        return created
+    }()
 
     var body: some Scene {
         Window("Patchbay", id: "main") {
@@ -82,9 +86,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UpdateChecker.shared.start()
         if Driver.isDriving {
             Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(150))
-                if NSApp.windows.filter({ $0.title == "Patchbay" || $0.identifier?.rawValue == "main" }).isEmpty {
-                    CommandActions.openMainWindow?()
+                try? await Task.sleep(for: .milliseconds(200))
+                if let model = AppLinks.model {
+                    DriverWindows.ensureMainWindow(model)
                 }
             }
             return
@@ -102,18 +106,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
         ]
 
-        if let model = AppLinks.model {
-            if PatchbayEntry.launchedInBackground {
-                Task { @MainActor in await model.initialLoad() }
-            }
-            if let text = model.settings?.hotkey, let hotkey = readHotkey(text: text) {
-                GlobalHotkey.shared.onPress = {
-                    NSApp.setActivationPolicy(.regular)
-                    CommandActions.openMainWindow?()
-                    NSApp.activate()
-                }
-                _ = GlobalHotkey.shared.register(hotkey)
-            }
+        if PatchbayEntry.launchedInBackground, let model = AppLinks.model {
+            Task { @MainActor in await model.initialLoad() }
         }
     }
 

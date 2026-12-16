@@ -65,6 +65,9 @@ struct Driver: NSViewRepresentable {
             switch word {
             case "wait":
                 try? await Task.sleep(for: .seconds(Double(rest) ?? 0.4))
+            case "toast-clear":
+                model.activeToast = nil
+                try? await Task.sleep(for: .milliseconds(80))
             case "place":
                 guard let place = Place(rawValue: rest) else { return fail("no place \(rest)") }
                 model.place = place

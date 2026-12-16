@@ -19,6 +19,7 @@ final class PatchBayModel {
     var jackCenters: [String: CGPoint] = [:]
     var hovered: RackHoverTarget?
     var draggingFromClient: String?
+    var draggingFromJackId: String?
     var dragLocation: CGPoint?
     var allStill = true
     var lastFrameDate: Date?
@@ -391,8 +392,9 @@ private struct ClientModuleFaceplate: View {
                     ForEach(Array(snap.servers.enumerated()), id: \.element.name) { idx, server in
                         let patched = client.connectedServers.contains(server.name)
                         let clientIdx = client.keycap.utf8.first.map(Int.init) ?? 0
+                        let jackId = "client:\(client.slug):server:\(server.name)"
                         JackPortView(
-                            jackId: "client:\(client.slug):server:\(server.name)",
+                            jackId: jackId,
                             patched: patched,
                             leadColor: RackPalette.leadColor(at: clientIdx + idx),
                             finish: finish,
@@ -403,6 +405,20 @@ private struct ClientModuleFaceplate: View {
                                 await rack.toggleServerCable(clientSlug: client.slug, serverName: server.name, app: model)
                             }
                         }
+                        .gesture(
+                            DragGesture(minimumDistance: 5, coordinateSpace: .named("patchbay-rack"))
+                                .onChanged { value in
+                                    rack.draggingFromClient = client.slug
+                                    rack.draggingFromJackId = jackId
+                                    rack.dragLocation = value.location
+                                }
+                                .onEnded { value in
+                                    rack.draggingFromClient = nil
+                                    rack.draggingFromJackId = nil
+                                    rack.dragLocation = nil
+                                    completeDrag(fromClient: client.slug, dropPoint: value.location)
+                                }
+                        )
                         .help("\(client.name) ↔ \(server.name)")
                     }
                 }
@@ -410,21 +426,24 @@ private struct ClientModuleFaceplate: View {
                     let hasSkillCable = snap.cables.contains {
                         $0.clientSlug == client.slug && ($0.kind == .skillPatched || $0.kind == .skillHardWired)
                     }
+                    let skillJackId = "client:\(client.slug):skill"
                     JackPortView(
-                        jackId: "client:\(client.slug):skill",
+                        jackId: skillJackId,
                         patched: hasSkillCable,
                         leadColor: RackPalette.hardWiredLead,
                         finish: finish,
                         badge: "S"
                     )
                     .gesture(
-                        DragGesture(coordinateSpace: .named("patchbay-rack"))
+                        DragGesture(minimumDistance: 5, coordinateSpace: .named("patchbay-rack"))
                             .onChanged { value in
                                 rack.draggingFromClient = client.slug
+                                rack.draggingFromJackId = skillJackId
                                 rack.dragLocation = value.location
                             }
                             .onEnded { value in
                                 rack.draggingFromClient = nil
+                                rack.draggingFromJackId = nil
                                 rack.dragLocation = nil
                                 completeDrag(fromClient: client.slug, dropPoint: value.location)
                             }
@@ -735,7 +754,8 @@ private struct RackCablesOverlay: View {
                 }
 
                 if let draggingClient = rack.draggingFromClient,
-                   let from = rack.jackCenters["client:\(draggingClient):skill"]
+                   let from = (rack.draggingFromJackId.flatMap { rack.jackCenters[$0] })
+                        ?? rack.jackCenters["client:\(draggingClient):skill"]
                         ?? rack.jackCenters["client:\(draggingClient)"],
                    let to = rack.dragLocation
                 {

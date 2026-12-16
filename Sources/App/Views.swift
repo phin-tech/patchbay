@@ -275,24 +275,50 @@ struct WorkspaceColumn: View {
     let model: AppModel
 
     var body: some View {
-        Group {
-            switch model.place {
-            case .patchBay:
-                PatchBayContainerView(model: model)
-            case .servers:
-                ServersContainerView(model: model)
-            case .clients:
-                ClientsContainerView(model: model)
-            case .skills:
-                LibraryContainerView(model: model, kind: .skills)
-            case .agents:
-                LibraryContainerView(model: model, kind: .agents)
-            case .instructions:
-                LibraryContainerView(model: model, kind: .instructions)
+        let scale = CGFloat(model.settings?.textScale ?? 1.0)
+        ScaledWorkspaceContainer(scale: scale) {
+            Group {
+                switch model.place {
+                case .patchBay:
+                    PatchBayContainerView(model: model)
+                case .servers:
+                    ServersContainerView(model: model)
+                case .clients:
+                    ClientsContainerView(model: model)
+                case .skills:
+                    LibraryContainerView(model: model, kind: .skills)
+                case .agents:
+                    LibraryContainerView(model: model, kind: .agents)
+                case .instructions:
+                    LibraryContainerView(model: model, kind: .instructions)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(nsColor: .controlBackgroundColor))
+        }
+    }
+}
+
+/// Scales the workspace uniformly when `Settings.textScale` differs from `1.0` (`⌘=`, `⌘-`, `⌘0`).
+private struct ScaledWorkspaceContainer<Content: View>: View {
+    let scale: CGFloat
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        if abs(scale - 1.0) < 0.01 {
+            content
+        } else {
+            GeometryReader { geo in
+                let clamped = min(max(scale, 0.85), 2.0)
+                content
+                    .frame(
+                        width: max(geo.size.width / clamped, 1),
+                        height: max(geo.size.height / clamped, 1)
+                    )
+                    .scaleEffect(clamped, anchor: .topLeading)
+                    .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .controlBackgroundColor))
     }
 }
 

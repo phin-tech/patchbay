@@ -92,6 +92,7 @@ final class AppModel {
     let undoManager = UndoManager()
 
     @ObservationIgnored private var toastUndoAction: (@MainActor () async -> Void)?
+    @ObservationIgnored private var initialLoadStarted = false
     @ObservationIgnored private var watchersStarted = false
 
     /// Hooks set by feature slices so top-level commands and navigation stay decoupled.
@@ -116,6 +117,9 @@ final class AppModel {
     }
 
     func initialLoad() async {
+        guard !initialLoadStarted else { return }
+        initialLoadStarted = true
+        AppLinks.wire(self)
         let loadedSettings = await engine.loadSettings()
         settings = loadedSettings
         UpdateChecker.shared.setBetaChannel(loadedSettings.betaUpdates)
@@ -129,6 +133,7 @@ final class AppModel {
         await library.reload(using: self)
         await rack.reload(using: self)
         if !Driver.isDriving {
+            syncGlobalHotkey(loadedSettings.hotkey)
             let diagnostics = FileManager.default.homeDirectoryForCurrentUser
                 .appending(path: "Library/Logs/DiagnosticReports")
                 .path(percentEncoded: false)
@@ -151,6 +156,21 @@ final class AppModel {
         loaded = true
         CommandMenus.refresh()
         startWatchersIfNeeded()
+    }
+
+    @discardableResult
+    func syncGlobalHotkey(_ hotkeyText: String) -> OSStatus {
+        guard !Driver.isDriving else { return noErr }
+        guard !hotkeyText.isEmpty, let parsed = readHotkey(text: hotkeyText) else {
+            GlobalHotkey.shared.unregister()
+            return OSStatus(paramErr)
+        }
+        GlobalHotkey.shared.onPress = {
+            NSApp.setActivationPolicy(.regular)
+            CommandActions.openMainWindow?()
+            NSApp.activate()
+        }
+        return GlobalHotkey.shared.register(parsed)
     }
 
     private func startWatchersIfNeeded() {
