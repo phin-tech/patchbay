@@ -4,7 +4,7 @@ members = ["crates/*"]
 
 # The first `version` in this file is the app's: app-release reads and bumps it.
 [workspace.package]
-version = "0.5.3"
+version = "0.5.4"
 edition = "2024"
 # An app, not a library: nothing here goes to crates.io.
 publish = false
