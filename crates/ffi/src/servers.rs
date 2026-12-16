@@ -86,6 +86,16 @@ pub struct ToolRowView {
     pub exposed: bool,
     pub policy: ToolPolicyView,
     pub description: Option<String>,
+}
+
+/// Full metadata for one MCP tool, loaded on demand when inspecting it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ToolDetailView {
+    pub name: String,
+    pub namespaced_name: String,
+    pub read_only: bool,
+    pub policy: ToolPolicyView,
+    pub description: Option<String>,
     pub parameters: Vec<ToolParameterView>,
     pub input_schema_json: String,
     pub destructive: Option<bool>,
@@ -416,6 +426,26 @@ impl Core {
             .map_err(|e| FfiError::Other(e.to_string()))?;
         self.reload_and_start();
         Ok(())
+    }
+
+    /// Loads full metadata and input schema for one tool on `server_name`.
+    pub fn tool_detail(&self, server_name: String, tool_name: String) -> Option<ToolDetailView> {
+        let detail = self.gateway.tool_detail(&server_name, &tool_name)?;
+        let parameters = extract_tool_parameters(&detail.input_schema);
+        let input_schema_json =
+            serde_json::to_string_pretty(&detail.input_schema).unwrap_or_else(|_| "{}".into());
+        Some(ToolDetailView {
+            name: detail.name,
+            namespaced_name: detail.namespaced_name,
+            read_only: detail.read_only,
+            policy: detail.policy.into(),
+            description: detail.description,
+            parameters,
+            input_schema_json,
+            destructive: detail.destructive,
+            idempotent: detail.idempotent,
+            open_world: detail.open_world,
+        })
     }
 
     /// Lists tool calls currently waiting for approval in Patchbay.
@@ -1024,23 +1054,13 @@ fn build_server_row(
         .tools
         .into_iter()
         .filter(|tool| !narrows_tools || query.keeps_tool(tool))
-        .map(|tool| {
-            let parameters = extract_tool_parameters(&tool.input_schema);
-            let input_schema_json =
-                serde_json::to_string_pretty(&tool.input_schema).unwrap_or_else(|_| "{}".into());
-            ToolRowView {
-                namespaced_name: format!("{namespace}{SEPARATOR}{}", tool.name),
-                name: tool.name,
-                read_only: tool.read_only,
-                exposed: tool.exposed,
-                policy: tool.policy.into(),
-                description: tool.description,
-                parameters,
-                input_schema_json,
-                destructive: tool.destructive,
-                idempotent: tool.idempotent,
-                open_world: tool.open_world,
-            }
+        .map(|tool| ToolRowView {
+            namespaced_name: format!("{namespace}{SEPARATOR}{}", tool.name),
+            name: tool.name,
+            read_only: tool.read_only,
+            exposed: tool.exposed,
+            policy: tool.policy.into(),
+            description: tool.description,
         })
         .collect();
 

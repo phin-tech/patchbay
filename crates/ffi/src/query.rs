@@ -304,10 +304,6 @@ mod tests {
                     policy: patchbay_core::manifest::ToolPolicy::Allow,
                     read_only: true,
                     description: None,
-                    input_schema: serde_json::json!({}),
-                    destructive: None,
-                    idempotent: None,
-                    open_world: None,
                 },
                 ToolStatus {
                     name: "create_issue".into(),
@@ -315,10 +311,6 @@ mod tests {
                     policy: patchbay_core::manifest::ToolPolicy::Deny,
                     read_only: false,
                     description: None,
-                    input_schema: serde_json::json!({}),
-                    destructive: None,
-                    idempotent: None,
-                    open_world: None,
                 },
             ],
         );

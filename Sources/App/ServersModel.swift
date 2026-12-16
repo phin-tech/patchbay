@@ -12,6 +12,7 @@ enum ServersActiveSheet: Identifiable {
     case subscribeLiteLlm
     case importServers(GatheredClientImportsView)
     case exportServers
+    case toolDetail(serverName: String, detail: ToolDetailView)
 
     var id: String {
         switch self {
@@ -21,6 +22,7 @@ enum ServersActiveSheet: Identifiable {
         case .subscribeLiteLlm: "subscribeLiteLlm"
         case .importServers: "importServers"
         case .exportServers: "exportServers"
+        case .toolDetail(let serverName, let detail): "toolDetail-\(serverName)-\(detail.name)"
         }
     }
 }
@@ -197,8 +199,20 @@ final class ServersModel {
         do {
             try await app.engine.setToolPolicy(serverName: serverName, toolName: toolName, policy: policy)
             await reload(using: app)
+            if case .toolDetail(let openServer, let openDetail) = activeSheet,
+                openServer == serverName, openDetail.name == toolName,
+                let refreshed = await app.engine.toolDetail(serverName: serverName, toolName: toolName)
+            {
+                activeSheet = .toolDetail(serverName: serverName, detail: refreshed)
+            }
         } catch {
             bannerError = error.localizedDescription
+        }
+    }
+
+    func openToolDetail(serverName: String, toolName: String, app: AppModel) async {
+        if let detail = await app.engine.toolDetail(serverName: serverName, toolName: toolName) {
+            activeSheet = .toolDetail(serverName: serverName, detail: detail)
         }
     }
 
@@ -314,6 +328,10 @@ extension Engine {
 
     @concurrent func setToolPolicy(serverName: String, toolName: String, policy: ToolPolicyView) async throws {
         try core.setToolPolicy(serverName: serverName, toolName: toolName, policy: policy)
+    }
+
+    @concurrent func toolDetail(serverName: String, toolName: String) async -> ToolDetailView? {
+        core.toolDetail(serverName: serverName, toolName: toolName)
     }
 
     @concurrent func allowAllTools(serverName: String) async throws {

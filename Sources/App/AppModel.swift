@@ -207,14 +207,20 @@ final class AppModel {
         }
     }
 
+    func reloadActivePlace() async {
+        switch place {
+        case .patchBay: await rack.reload(using: self)
+        case .servers: await servers.reload(using: self)
+        case .clients: await clients.reload(using: self)
+        case .skills, .agents, .instructions: await library.reload(using: self)
+        case .herdr: await herdr.reload(using: self)
+        }
+    }
+
     private func refreshAllFromTick() async {
         overview = await engine.overview()
         await refreshPendingApprovals()
-        await servers.reload(using: self)
-        await clients.reload(using: self)
-        await library.reload(using: self)
-        await herdr.reload(using: self)
-        await rack.reload(using: self)
+        await reloadActivePlace()
         CommandMenus.refresh()
     }
 

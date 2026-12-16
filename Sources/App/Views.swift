@@ -72,22 +72,13 @@ struct RootView: View {
         .onChange(of: model.place) { _, _ in
             CommandMenus.refresh()
             Task {
-                await model.servers.reload(using: model)
-                await model.clients.reload(using: model)
-                await model.library.reload(using: model)
-                await model.herdr.reload(using: model)
-                await model.rack.reload(using: model)
+                await model.reloadActivePlace()
             }
         }
         .onChange(of: model.filterText) { _, _ in
+            guard model.place != .patchBay else { return }
             Task {
-                switch model.place {
-                case .servers: await model.servers.reload(using: model)
-                case .clients: await model.clients.reload(using: model)
-                case .skills, .agents, .instructions: await model.library.reload(using: model)
-                case .herdr: await model.herdr.reload(using: model)
-                case .patchBay: break
-                }
+                await model.reloadActivePlace()
             }
         }
     }

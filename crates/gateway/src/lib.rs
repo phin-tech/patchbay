@@ -96,6 +96,16 @@ pub struct ToolStatus {
     /// takes it.
     pub read_only: bool,
     pub description: Option<String>,
+}
+
+/// Full metadata for one MCP tool, fetched on demand when inspecting it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ToolDetail {
+    pub name: String,
+    pub namespaced_name: String,
+    pub policy: ToolPolicy,
+    pub read_only: bool,
+    pub description: Option<String>,
     pub input_schema: serde_json::Value,
     pub destructive: Option<bool>,
     pub idempotent: Option<bool>,
@@ -367,6 +377,27 @@ impl Gateway {
         read(&self.0.slots).values().cloned().collect()
     }
 
+    /// Full metadata and input schema for one tool on `server_name`, fetched on demand.
+    pub fn tool_detail(&self, server_name: &str, tool_name: &str) -> Option<ToolDetail> {
+        let slot = self.slot(server_name)?;
+        let server = &slot.server;
+        let tools = read(&slot.tools);
+        let tool = tools.iter().find(|t| t.name == tool_name)?;
+        let policy = server.tools.policy(&tool.name);
+        let annotations = tool.annotations.as_ref();
+        Some(ToolDetail {
+            name: tool.name.to_string(),
+            namespaced_name: format!("{}{SEPARATOR}{}", server.namespace, tool.name),
+            policy,
+            read_only: annotations.and_then(|a| a.read_only_hint).unwrap_or(false),
+            description: tool.description.as_deref().map(str::to_string),
+            input_schema: serde_json::Value::Object((*tool.input_schema).clone()),
+            destructive: annotations.and_then(|a| a.destructive_hint),
+            idempotent: annotations.and_then(|a| a.idempotent_hint),
+            open_world: annotations.and_then(|a| a.open_world_hint),
+        })
+    }
+
     /// Every server and where it is.
     pub fn statuses(&self) -> Vec<ServerStatus> {
         self.slots()
@@ -384,10 +415,6 @@ impl Gateway {
                             policy,
                             read_only: annotations.and_then(|a| a.read_only_hint).unwrap_or(false),
                             description: tool.description.as_deref().map(str::to_string),
-                            input_schema: serde_json::Value::Object((*tool.input_schema).clone()),
-                            destructive: annotations.and_then(|a| a.destructive_hint),
-                            idempotent: annotations.and_then(|a| a.idempotent_hint),
-                            open_world: annotations.and_then(|a| a.open_world_hint),
                         }
                     })
                     .collect();

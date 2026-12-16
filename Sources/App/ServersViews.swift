@@ -49,6 +49,8 @@ struct ServersWorkspaceView: View {
                 ImportServersSheet(model: model, servers: servers, gathered: gathered)
             case .exportServers:
                 ExportServersSheet(model: model, servers: servers)
+            case .toolDetail(let serverName, let detail):
+                ToolDetailSheet(serverName: serverName, tool: detail, model: model, servers: servers)
             }
         }
     }
@@ -504,15 +506,9 @@ private struct ToolsTableSection: View {
     @Bindable var servers: ServersModel
 
     @State private var sortOrder = [KeyPathComparator(\ToolRowView.name)]
-    @State private var inspectedToolName: String?
 
     private var sortedTools: [ToolRowView] {
         server.tools.sorted(using: sortOrder)
-    }
-
-    private var inspectedTool: ToolRowView? {
-        guard let inspectedToolName else { return nil }
-        return server.tools.first { $0.name == inspectedToolName }
     }
 
     var body: some View {
@@ -559,7 +555,13 @@ private struct ToolsTableSection: View {
                 Table(sortedTools, sortOrder: $sortOrder) {
                     TableColumn("Tool", value: \.name) { tool in
                         Button {
-                            inspectedToolName = tool.name
+                            Task {
+                                await servers.openToolDetail(
+                                    serverName: server.name,
+                                    toolName: tool.name,
+                                    app: model
+                                )
+                            }
                         } label: {
                             HStack(spacing: 5) {
                                 Text(verbatim: tool.name)
@@ -572,6 +574,7 @@ private struct ToolsTableSection: View {
                                     .font(.system(size: 11))
                                     .foregroundStyle(.tertiary)
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -596,53 +599,34 @@ private struct ToolsTableSection: View {
                     .width(min: 150, ideal: 210)
 
                     TableColumn("Policy") { tool in
-                        Menu {
-                            ForEach([ToolPolicyView.allow, .ask, .deny], id: \.self) { option in
-                                Button {
+                        Picker(
+                            "Policy for \(tool.name)",
+                            selection: Binding(
+                                get: { tool.policy },
+                                set: { next in
                                     Task {
                                         await servers.setToolPolicy(
                                             serverName: server.name,
                                             toolName: tool.name,
-                                            policy: option,
+                                            policy: next,
                                             app: model
                                         )
                                     }
-                                } label: {
-                                    Label(option.label, systemImage: option.systemImage)
                                 }
-                            }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: tool.policy.systemImage)
-                                    .font(.system(size: 10.5))
-                                    .foregroundStyle(tool.policy.tint)
-                                Text(tool.policy.label)
-                                    .font(.system(size: 11.5))
-                                    .foregroundStyle(tool.policy == .deny ? .secondary : .primary)
-                            }
+                            )
+                        ) {
+                            Text("Allow").tag(ToolPolicyView.allow)
+                            Text("Ask").tag(ToolPolicyView.ask)
+                            Text("Deny").tag(ToolPolicyView.deny)
                         }
-                        .menuStyle(.borderlessButton)
-                        .fixedSize()
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .controlSize(.small)
                     }
-                    .width(76)
+                    .width(88)
                 }
                 .tableStyle(.bordered(alternatesRowBackgrounds: true))
                 .frame(minHeight: CGFloat(min(max(sortedTools.count, 3), 12)) * 28 + 32)
-            }
-        }
-        .sheet(
-            isPresented: Binding(
-                get: { inspectedTool != nil },
-                set: { if !$0 { inspectedToolName = nil } }
-            )
-        ) {
-            if let tool = inspectedTool {
-                ToolDetailSheet(
-                    serverName: server.name,
-                    tool: tool,
-                    model: model,
-                    servers: servers
-                )
             }
         }
     }
@@ -650,7 +634,7 @@ private struct ToolsTableSection: View {
 
 private struct ToolDetailSheet: View {
     let serverName: String
-    let tool: ToolRowView
+    let tool: ToolDetailView
     let model: AppModel
     @Bindable var servers: ServersModel
     @Environment(\.dismiss) private var dismiss
