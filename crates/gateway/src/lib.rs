@@ -3,15 +3,17 @@
 //! under each server's namespace (`github__create_issue`).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
+use std::time::Duration;
 
 use patchbay_core::Home;
-use patchbay_core::manifest::{Auth, Launch, Resolved, SecretPrompt, Server, resolve};
+use patchbay_core::manifest::{Auth, Launch, Resolved, SecretPrompt, Server, ToolPolicy, resolve};
 use patchbay_core::secrets::Secrets;
 use rmcp::model::Tool;
 use rmcp::{Peer, RoleClient};
 use serde::{Deserialize, Serialize};
-use tokio::sync::{Mutex, watch};
+use tokio::sync::{Mutex, oneshot, watch};
 
 mod bridge;
 mod downstream;
@@ -89,10 +91,45 @@ pub struct ServerStatus {
 pub struct ToolStatus {
     pub name: String,
     pub exposed: bool,
+    pub policy: ToolPolicy,
     /// Whether the server says the tool only reads (MCP's `readOnlyHint`). One that says nothing may write, as MCP
     /// takes it.
     pub read_only: bool,
+    pub description: Option<String>,
+    pub input_schema: serde_json::Value,
+    pub destructive: Option<bool>,
+    pub idempotent: Option<bool>,
+    pub open_world: Option<bool>,
 }
+
+/// A tool call waiting for the person to approve or deny it in Patchbay.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PendingApproval {
+    pub id: u64,
+    pub server: String,
+    pub tool: String,
+    pub namespaced_name: String,
+    pub description: Option<String>,
+    pub arguments_json: String,
+    pub read_only: bool,
+    pub destructive: Option<bool>,
+}
+
+/// What the person chose for a pending tool approval.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApprovalDecision {
+    AllowOnce,
+    AllowForSession,
+    Deny,
+}
+
+struct PendingApprovalEntry {
+    info: PendingApproval,
+    responder: oneshot::Sender<ApprovalDecision>,
+}
+
+/// How long a tool call waits for the person to respond before timing out.
+const APPROVAL_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// The gateway, shared by the HTTP endpoint, the app and its sheets.
 #[derive(Clone)]
@@ -105,6 +142,9 @@ struct Inner {
     slots: RwLock<BTreeMap<String, Arc<Slot>>>,
     stand_in_tools: RwLock<BTreeMap<String, Vec<Tool>>>,
     problems: RwLock<Vec<String>>,
+    next_approval_id: AtomicU64,
+    pending_approvals: RwLock<BTreeMap<u64, PendingApprovalEntry>>,
+    session_approvals: RwLock<BTreeSet<(String, String)>>,
     changed: watch::Sender<u64>,
 }
 
@@ -122,6 +162,16 @@ struct Slot {
     client: Mutex<Option<downstream::Client>>,
 }
 
+pub(crate) struct ApprovalRequest<'a> {
+    pub server: &'a str,
+    pub namespace: &'a str,
+    pub tool: &'a str,
+    pub description: Option<String>,
+    pub arguments: Option<&'a serde_json::Map<String, serde_json::Value>>,
+    pub read_only: bool,
+    pub destructive: Option<bool>,
+}
+
 impl Gateway {
     /// A gateway over `home`'s manifests, with no server started yet; [`Gateway::reload`] reads them.
     pub fn new(home: Home, secrets: Arc<dyn Secrets>) -> Gateway {
@@ -133,6 +183,9 @@ impl Gateway {
             slots: RwLock::default(),
             stand_in_tools: RwLock::default(),
             problems: RwLock::default(),
+            next_approval_id: AtomicU64::new(1),
+            pending_approvals: RwLock::default(),
+            session_approvals: RwLock::default(),
             changed,
         }))
     }
@@ -143,6 +196,92 @@ impl Gateway {
 
     pub fn secrets(&self) -> &Arc<dyn Secrets> {
         &self.0.secrets
+    }
+
+    /// Every tool call currently waiting for approval.
+    pub fn pending_approvals(&self) -> Vec<PendingApproval> {
+        read(&self.0.pending_approvals)
+            .values()
+            .map(|entry| entry.info.clone())
+            .collect()
+    }
+
+    /// Resolves a pending tool approval by id, returning whether one was waiting.
+    pub fn respond_to_approval(&self, id: u64, decision: ApprovalDecision) -> bool {
+        let entry = write(&self.0.pending_approvals).remove(&id);
+        let Some(entry) = entry else {
+            return false;
+        };
+        let _ = entry.responder.send(decision);
+        self.changed();
+        true
+    }
+
+    /// Clears all session-scoped tool approvals so `Ask` tools prompt again.
+    pub fn clear_session_approvals(&self) {
+        write(&self.0.session_approvals).clear();
+        self.changed();
+    }
+
+    /// Waits for the person to approve a tool call with `ToolPolicy::Ask`, unless already approved for this session.
+    pub(crate) async fn request_approval(&self, req: ApprovalRequest<'_>) -> Result<(), String> {
+        let key = (req.server.to_string(), req.tool.to_string());
+        if read(&self.0.session_approvals).contains(&key) {
+            return Ok(());
+        }
+        let id = self.0.next_approval_id.fetch_add(1, Ordering::Relaxed);
+        let arguments_json = match req.arguments {
+            Some(map) if !map.is_empty() => {
+                serde_json::to_string_pretty(map).unwrap_or_else(|_| "{}".into())
+            }
+            _ => "{}".into(),
+        };
+        let (tx, rx) = oneshot::channel();
+        let info = PendingApproval {
+            id,
+            server: req.server.to_string(),
+            tool: req.tool.to_string(),
+            namespaced_name: format!("{}{SEPARATOR}{}", req.namespace, req.tool),
+            description: req.description,
+            arguments_json,
+            read_only: req.read_only,
+            destructive: req.destructive,
+        };
+        write(&self.0.pending_approvals).insert(
+            id,
+            PendingApprovalEntry {
+                info,
+                responder: tx,
+            },
+        );
+        self.changed();
+
+        let decision = match tokio::time::timeout(APPROVAL_TIMEOUT, rx).await {
+            Ok(Ok(decision)) => decision,
+            Ok(Err(_)) => {
+                write(&self.0.pending_approvals).remove(&id);
+                self.changed();
+                return Err("Tool approval was cancelled in Patchbay.".into());
+            }
+            Err(_) => {
+                write(&self.0.pending_approvals).remove(&id);
+                self.changed();
+                return Err("Timed out waiting for approval in Patchbay.".into());
+            }
+        };
+
+        match decision {
+            ApprovalDecision::AllowOnce => Ok(()),
+            ApprovalDecision::AllowForSession => {
+                write(&self.0.session_approvals).insert(key);
+                self.changed();
+                Ok(())
+            }
+            ApprovalDecision::Deny => Err(format!(
+                "Denied by user in Patchbay ({}{SEPARATOR}{}).",
+                req.server, req.tool
+            )),
+        }
     }
 
     /// Ticks whenever a server's status, its tools or the manifests change.
@@ -236,14 +375,20 @@ impl Gateway {
                 let server = &slot.server;
                 let mut tools: Vec<ToolStatus> = read(&slot.tools)
                     .iter()
-                    .map(|tool| ToolStatus {
-                        name: tool.name.to_string(),
-                        exposed: server.tools.allows(&tool.name),
-                        read_only: tool
-                            .annotations
-                            .as_ref()
-                            .and_then(|annotations| annotations.read_only_hint)
-                            .unwrap_or(false),
+                    .map(|tool| {
+                        let policy = server.tools.policy(&tool.name);
+                        let annotations = tool.annotations.as_ref();
+                        ToolStatus {
+                            name: tool.name.to_string(),
+                            exposed: policy != ToolPolicy::Deny,
+                            policy,
+                            read_only: annotations.and_then(|a| a.read_only_hint).unwrap_or(false),
+                            description: tool.description.as_deref().map(str::to_string),
+                            input_schema: serde_json::Value::Object((*tool.input_schema).clone()),
+                            destructive: annotations.and_then(|a| a.destructive_hint),
+                            idempotent: annotations.and_then(|a| a.idempotent_hint),
+                            open_world: annotations.and_then(|a| a.open_world_hint),
+                        }
                     })
                     .collect();
                 tools.sort_by_key(|tool| !tool.exposed);

@@ -217,7 +217,8 @@ impl Gateway {
                 .unwrap_or_else(|| format!("{} isn't running", slot.server.name));
             return Ok(CallToolResult::error(vec![ContentBlock::text(reason)]).into());
         }
-        if tool == SETUP_TOOL || !slot.server.tools.allows(&tool) {
+        let policy = slot.server.tools.policy(&tool);
+        if tool == SETUP_TOOL || policy == ToolPolicy::Deny {
             return Err(ErrorData::invalid_params(
                 format!(
                     "{} isn't one of {}'s tools in Patchbay",
@@ -225,6 +226,34 @@ impl Gateway {
                 ),
                 None,
             ));
+        }
+        if policy == ToolPolicy::Ask {
+            let (description, read_only, destructive) = read(&slot.tools)
+                .iter()
+                .find(|t| t.name == tool)
+                .map(|t| {
+                    let annotations = t.annotations.as_ref();
+                    (
+                        t.description.as_deref().map(str::to_string),
+                        annotations.and_then(|a| a.read_only_hint).unwrap_or(false),
+                        annotations.and_then(|a| a.destructive_hint),
+                    )
+                })
+                .unwrap_or((None, false, None));
+            if let Err(reason) = self
+                .request_approval(ApprovalRequest {
+                    server: &slot.server.name,
+                    namespace: &slot.server.namespace,
+                    tool: &tool,
+                    description,
+                    arguments: request.arguments.as_ref(),
+                    read_only,
+                    destructive,
+                })
+                .await
+            {
+                return Ok(text_error(reason));
+            }
         }
         let Some(peer) = read(&slot.peer).clone() else {
             return Ok(text_error(format!("{} isn't running", slot.server.name)));

@@ -209,12 +209,23 @@ final class AppModel {
 
     private func refreshAllFromTick() async {
         overview = await engine.overview()
+        await refreshPendingApprovals()
         await servers.reload(using: self)
         await clients.reload(using: self)
         await library.reload(using: self)
         await herdr.reload(using: self)
         await rack.reload(using: self)
         CommandMenus.refresh()
+    }
+
+    func refreshPendingApprovals() async {
+        let approvals = await engine.listPendingApprovals()
+        ToolApprovalWindowController.shared.sync(approvals: approvals, app: self)
+    }
+
+    func respondToApproval(id: UInt64, decision: ApprovalDecisionView) async {
+        _ = await engine.respondToApproval(id: id, decision: decision)
+        await refreshPendingApprovals()
     }
 
     func syncDockPolicy() {
@@ -519,5 +530,13 @@ struct Engine: Sendable {
 
     @concurrent func restoreManifestText(_ text: String) async throws {
         try core.restoreManifestText(text: text)
+    }
+
+    @concurrent func listPendingApprovals() async -> [PendingApprovalView] {
+        core.listPendingApprovals()
+    }
+
+    @concurrent func respondToApproval(id: UInt64, decision: ApprovalDecisionView) async -> Bool {
+        core.respondToApproval(id: id, decision: decision)
     }
 }

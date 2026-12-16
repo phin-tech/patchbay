@@ -193,6 +193,15 @@ final class ServersModel {
         }
     }
 
+    func setToolPolicy(serverName: String, toolName: String, policy: ToolPolicyView, app: AppModel) async {
+        do {
+            try await app.engine.setToolPolicy(serverName: serverName, toolName: toolName, policy: policy)
+            await reload(using: app)
+        } catch {
+            bannerError = error.localizedDescription
+        }
+    }
+
     func allowAllTools(serverName: String, app: AppModel) async {
         do {
             try await app.engine.allowAllTools(serverName: serverName)
@@ -301,6 +310,10 @@ extension Engine {
 
     @concurrent func setToolExposed(serverName: String, toolName: String, exposed: Bool) async throws {
         try core.setToolExposed(serverName: serverName, toolName: toolName, exposed: exposed)
+    }
+
+    @concurrent func setToolPolicy(serverName: String, toolName: String, policy: ToolPolicyView) async throws {
+        try core.setToolPolicy(serverName: serverName, toolName: toolName, policy: policy)
     }
 
     @concurrent func allowAllTools(serverName: String) async throws {

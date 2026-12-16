@@ -468,15 +468,51 @@ extension ToolRowView: Identifiable {
     public var id: String { name }
 }
 
+extension ToolParameterView: Identifiable {
+    public var id: String { name }
+}
+
+private extension ToolPolicyView {
+    var label: String {
+        switch self {
+        case .allow: "Allow"
+        case .ask: "Ask"
+        case .deny: "Deny"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .allow: "checkmark.circle.fill"
+        case .ask: "hand.raised.fill"
+        case .deny: "nosign"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .allow: StatusPalette.running
+        case .ask: StatusPalette.attention
+        case .deny: .secondary
+        }
+    }
+}
+
 private struct ToolsTableSection: View {
     let server: ServerRowView
     let model: AppModel
     @Bindable var servers: ServersModel
 
     @State private var sortOrder = [KeyPathComparator(\ToolRowView.name)]
+    @State private var inspectedToolName: String?
 
     private var sortedTools: [ToolRowView] {
         server.tools.sorted(using: sortOrder)
+    }
+
+    private var inspectedTool: ToolRowView? {
+        guard let inspectedToolName else { return nil }
+        return server.tools.first { $0.name == inspectedToolName }
     }
 
     var body: some View {
@@ -488,13 +524,20 @@ private struct ToolsTableSection: View {
                     .font(.system(size: 11.5))
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
+                let askCount = server.tools.filter { $0.policy == .ask }.count
+                if askCount > 0 {
+                    Text("· \(askCount) ask")
+                        .font(.system(size: 11.5))
+                        .monospacedDigit()
+                        .foregroundStyle(StatusPalette.attention)
+                }
                 if server.toolsNarrowedByFilter {
                     Text("· \(server.tools.count) matching filter")
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                if server.enabledToolCount < server.totalToolCount {
+                if server.enabledToolCount < server.totalToolCount || askCount > 0 {
                     Button("Allow All") {
                         Task { await servers.allowAllTools(serverName: server.name, app: model) }
                     }
@@ -515,18 +558,33 @@ private struct ToolsTableSection: View {
             } else {
                 Table(sortedTools, sortOrder: $sortOrder) {
                     TableColumn("Tool", value: \.name) { tool in
-                        Text(verbatim: tool.name)
-                            .font(.system(size: 12, design: .monospaced))
-                            .foregroundStyle(tool.exposed ? .primary : .secondary)
+                        Button {
+                            inspectedToolName = tool.name
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text(verbatim: tool.name)
+                                    .font(.system(size: 12, design: .monospaced))
+                                    .foregroundStyle(tool.policy == .deny ? .secondary : .primary)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                Spacer(minLength: 4)
+                                Image(systemName: "info.circle")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(tool.description ?? "Inspect \(tool.name)")
                     }
-                    .width(min: 140, ideal: 180)
+                    .width(min: 150, ideal: 200)
 
                     TableColumn("Access") { tool in
                         Text(tool.readOnly ? "Read" : "Write")
                             .font(.system(size: 11.5))
                             .foregroundStyle(tool.readOnly ? .secondary : StatusPalette.attention)
                     }
-                    .width(64)
+                    .width(56)
 
                     TableColumn("Namespace", value: \.namespacedName) { tool in
                         Text(verbatim: tool.namespacedName)
@@ -535,35 +593,241 @@ private struct ToolsTableSection: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
-                    .width(min: 160, ideal: 220)
+                    .width(min: 150, ideal: 210)
 
-                    TableColumn("Enabled") { tool in
-                        Toggle(
-                            "Expose \(tool.name)",
-                            isOn: Binding(
-                                get: { tool.exposed },
-                                set: { next in
+                    TableColumn("Policy") { tool in
+                        Menu {
+                            ForEach([ToolPolicyView.allow, .ask, .deny], id: \.self) { option in
+                                Button {
                                     Task {
-                                        await servers.setToolExposed(
+                                        await servers.setToolPolicy(
                                             serverName: server.name,
                                             toolName: tool.name,
-                                            exposed: next,
+                                            policy: option,
                                             app: model
                                         )
                                     }
+                                } label: {
+                                    Label(option.label, systemImage: option.systemImage)
                                 }
-                            )
-                        )
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .controlSize(.mini)
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: tool.policy.systemImage)
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(tool.policy.tint)
+                                Text(tool.policy.label)
+                                    .font(.system(size: 11.5))
+                                    .foregroundStyle(tool.policy == .deny ? .secondary : .primary)
+                            }
+                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
                     }
-                    .width(62)
+                    .width(76)
                 }
                 .tableStyle(.bordered(alternatesRowBackgrounds: true))
                 .frame(minHeight: CGFloat(min(max(sortedTools.count, 3), 12)) * 28 + 32)
             }
         }
+        .sheet(
+            isPresented: Binding(
+                get: { inspectedTool != nil },
+                set: { if !$0 { inspectedToolName = nil } }
+            )
+        ) {
+            if let tool = inspectedTool {
+                ToolDetailSheet(
+                    serverName: server.name,
+                    tool: tool,
+                    model: model,
+                    servers: servers
+                )
+            }
+        }
+    }
+}
+
+private struct ToolDetailSheet: View {
+    let serverName: String
+    let tool: ToolRowView
+    let model: AppModel
+    @Bindable var servers: ServersModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var showRawSchema = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // Header
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: tool.name)
+                        .font(.system(size: 16, weight: .semibold, design: .monospaced))
+                        .textSelection(.enabled)
+                    HStack(spacing: 6) {
+                        Text(verbatim: tool.namespacedName)
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                        Button {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(tool.namespacedName, forType: .string)
+                            model.showToast("Copied \(tool.namespacedName)")
+                        } label: {
+                            Image(systemName: "doc.on.doc")
+                                .font(.system(size: 10.5))
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.secondary)
+                        .help("Copy namespaced tool name")
+                    }
+                }
+                Spacer()
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+            }
+            .padding(18)
+
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    // Policy & annotations row
+                    HStack(spacing: 10) {
+                        Picker(
+                            "Policy",
+                            selection: Binding(
+                                get: { tool.policy },
+                                set: { next in
+                                    Task {
+                                        await servers.setToolPolicy(
+                                            serverName: serverName,
+                                            toolName: tool.name,
+                                            policy: next,
+                                            app: model
+                                        )
+                                    }
+                                }
+                            )
+                        ) {
+                            Text("Allow").tag(ToolPolicyView.allow)
+                            Text("Ask").tag(ToolPolicyView.ask)
+                            Text("Deny").tag(ToolPolicyView.deny)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(width: 210)
+
+                        Spacer()
+
+                        HStack(spacing: 6) {
+                            ToolBadge(
+                                text: tool.readOnly ? "Read-only" : "Write",
+                                color: tool.readOnly ? .secondary : StatusPalette.attention
+                            )
+                            if tool.destructive == true {
+                                ToolBadge(text: "Destructive", color: .red)
+                            }
+                            if tool.idempotent == true {
+                                ToolBadge(text: "Idempotent", color: .secondary)
+                            }
+                            if tool.openWorld == true {
+                                ToolBadge(text: "Open world", color: .secondary)
+                            }
+                        }
+                    }
+
+                    // Description
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Description")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        if let description = tool.description, !description.isEmpty {
+                            Text(description)
+                                .font(.system(size: 13))
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else {
+                            Text("This server did not provide a description for this tool.")
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+
+                    // Parameters
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Parameters")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        if tool.parameters.isEmpty {
+                            Text("No parameters.")
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(.tertiary)
+                        } else {
+                            VStack(alignment: .leading, spacing: 8) {
+                                ForEach(tool.parameters) { param in
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        HStack(spacing: 6) {
+                                            Text(verbatim: param.name)
+                                                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                                            Text(verbatim: param.typeLabel)
+                                                .font(.system(size: 10.5, design: .monospaced))
+                                                .padding(.horizontal, 5)
+                                                .padding(.vertical, 1)
+                                                .background(.quaternary, in: RoundedRectangle(cornerRadius: 4))
+                                                .foregroundStyle(.secondary)
+                                            if param.required {
+                                                Text("required")
+                                                    .font(.system(size: 10.5, weight: .medium))
+                                                    .foregroundStyle(StatusPalette.attention)
+                                            }
+                                        }
+                                        if let desc = param.description, !desc.isEmpty {
+                                            Text(desc)
+                                                .font(.system(size: 12))
+                                                .foregroundStyle(.secondary)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                        }
+                                    }
+                                    .padding(10)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 6))
+                                }
+                            }
+                        }
+                    }
+
+                    // Raw JSON Schema
+                    DisclosureGroup("Input Schema (JSON)", isExpanded: $showRawSchema) {
+                        Text(verbatim: tool.inputSchemaJson)
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(10)
+                            .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 6))
+                            .padding(.top, 6)
+                    }
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                }
+                .padding(18)
+            }
+        }
+        .frame(width: 540, height: 480)
+    }
+}
+
+private struct ToolBadge: View {
+    let text: String
+    let color: Color
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11, weight: .medium))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(color.opacity(0.14), in: Capsule())
+            .foregroundStyle(color)
     }
 }
 

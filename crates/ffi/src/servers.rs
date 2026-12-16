@@ -8,11 +8,12 @@ use patchbay_core::catalog::{Catalog, Category, ServerKind};
 use patchbay_core::form::{Reach, ServerFields};
 use patchbay_core::import::{self, Found, Kept, Known, Origin as ImportOrigin, Summary};
 use patchbay_core::manifest::{
-    Manifest, Scope, ServerSpec, ToolFilter, ToolsSpec, edit, enabled_beneath, is_server_name,
+    Manifest, Scope, ServerSpec, ToolFilter, ToolPolicy, ToolsSpec, edit, enabled_beneath,
+    is_server_name,
 };
 use patchbay_core::paste::{self, Pasted};
 use patchbay_core::{share, skills, write_atomically};
-use patchbay_gateway::{SEPARATOR, ServerStatus, Status};
+use patchbay_gateway::{ApprovalDecision, SEPARATOR, ServerStatus, Status};
 use toml_edit::{Array, DocumentMut, InlineTable, Item, Table, Value as TomlValue};
 
 use crate::query::Query;
@@ -39,6 +40,43 @@ pub struct SecretFieldView {
     pub help: Option<String>,
 }
 
+/// Per-tool policy exposed in the native `Servers` detail UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ToolPolicyView {
+    Allow,
+    Ask,
+    Deny,
+}
+
+impl From<ToolPolicy> for ToolPolicyView {
+    fn from(policy: ToolPolicy) -> Self {
+        match policy {
+            ToolPolicy::Allow => ToolPolicyView::Allow,
+            ToolPolicy::Ask => ToolPolicyView::Ask,
+            ToolPolicy::Deny => ToolPolicyView::Deny,
+        }
+    }
+}
+
+impl From<ToolPolicyView> for ToolPolicy {
+    fn from(policy: ToolPolicyView) -> Self {
+        match policy {
+            ToolPolicyView::Allow => ToolPolicy::Allow,
+            ToolPolicyView::Ask => ToolPolicy::Ask,
+            ToolPolicyView::Deny => ToolPolicy::Deny,
+        }
+    }
+}
+
+/// One parameter parsed from a tool's JSON input schema.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ToolParameterView {
+    pub name: String,
+    pub type_label: String,
+    pub required: bool,
+    pub description: Option<String>,
+}
+
 /// One MCP tool row in the native `Servers` detail `Table`.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ToolRowView {
@@ -46,6 +84,34 @@ pub struct ToolRowView {
     pub namespaced_name: String,
     pub read_only: bool,
     pub exposed: bool,
+    pub policy: ToolPolicyView,
+    pub description: Option<String>,
+    pub parameters: Vec<ToolParameterView>,
+    pub input_schema_json: String,
+    pub destructive: Option<bool>,
+    pub idempotent: Option<bool>,
+    pub open_world: Option<bool>,
+}
+
+/// A tool call waiting for the person to approve or deny it in Patchbay.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PendingApprovalView {
+    pub id: u64,
+    pub server: String,
+    pub tool: String,
+    pub namespaced_name: String,
+    pub description: Option<String>,
+    pub arguments_json: String,
+    pub read_only: bool,
+    pub destructive: Option<bool>,
+}
+
+/// What the person chose for a pending tool approval.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ApprovalDecisionView {
+    AllowOnce,
+    AllowForSession,
+    Deny,
 }
 
 /// Flat view model for one server in the `Servers` master list and detail pane.
@@ -312,6 +378,25 @@ impl Core {
         tool_name: String,
         exposed: bool,
     ) -> Result<(), FfiError> {
+        self.set_tool_policy(
+            server_name,
+            tool_name,
+            if exposed {
+                ToolPolicyView::Allow
+            } else {
+                ToolPolicyView::Deny
+            },
+        )
+    }
+
+    /// Sets the policy (`Allow`, `Ask`, or `Deny`) for a single MCP tool on `server_name` in `patchbay.toml`,
+    /// preserving existing comments and fields.
+    pub fn set_tool_policy(
+        &self,
+        server_name: String,
+        tool_name: String,
+        policy: ToolPolicyView,
+    ) -> Result<(), FfiError> {
         let (layers, _) = self.home.layers();
         let known_tools: Vec<String> = self
             .gateway
@@ -322,7 +407,7 @@ impl Core {
             .unwrap_or_default();
 
         let effective = effective_tools_spec(&layers, &server_name);
-        let next = toggled_tools_spec(effective, &tool_name, exposed, &known_tools);
+        let next = updated_tools_spec(effective, &tool_name, policy.into(), &known_tools);
         let team_sets_tools = team_layer_sets_tools(&layers, &server_name);
         let current = std::fs::read_to_string(self.home.manifest()).unwrap_or_default();
         let updated =
@@ -331,6 +416,39 @@ impl Core {
             .map_err(|e| FfiError::Other(e.to_string()))?;
         self.reload_and_start();
         Ok(())
+    }
+
+    /// Lists tool calls currently waiting for approval in Patchbay.
+    pub fn list_pending_approvals(&self) -> Vec<PendingApprovalView> {
+        self.gateway
+            .pending_approvals()
+            .into_iter()
+            .map(|item| PendingApprovalView {
+                id: item.id,
+                server: item.server,
+                tool: item.tool,
+                namespaced_name: item.namespaced_name,
+                description: item.description,
+                arguments_json: item.arguments_json,
+                read_only: item.read_only,
+                destructive: item.destructive,
+            })
+            .collect()
+    }
+
+    /// Resolves a pending tool approval by id.
+    pub fn respond_to_approval(&self, id: u64, decision: ApprovalDecisionView) -> bool {
+        let mapped = match decision {
+            ApprovalDecisionView::AllowOnce => ApprovalDecision::AllowOnce,
+            ApprovalDecisionView::AllowForSession => ApprovalDecision::AllowForSession,
+            ApprovalDecisionView::Deny => ApprovalDecision::Deny,
+        };
+        self.gateway.respond_to_approval(id, mapped)
+    }
+
+    /// Clears all session-scoped tool approvals so `Ask` tools prompt again.
+    pub fn clear_session_tool_approvals(&self) {
+        self.gateway.clear_session_approvals();
     }
 
     /// Re-enables every tool on `server_name` by clearing `allow`/`deny` restrictions in `patchbay.toml`.
@@ -906,11 +1024,23 @@ fn build_server_row(
         .tools
         .into_iter()
         .filter(|tool| !narrows_tools || query.keeps_tool(tool))
-        .map(|tool| ToolRowView {
-            namespaced_name: format!("{namespace}{SEPARATOR}{}", tool.name),
-            name: tool.name,
-            read_only: tool.read_only,
-            exposed: tool.exposed,
+        .map(|tool| {
+            let parameters = extract_tool_parameters(&tool.input_schema);
+            let input_schema_json =
+                serde_json::to_string_pretty(&tool.input_schema).unwrap_or_else(|_| "{}".into());
+            ToolRowView {
+                namespaced_name: format!("{namespace}{SEPARATOR}{}", tool.name),
+                name: tool.name,
+                read_only: tool.read_only,
+                exposed: tool.exposed,
+                policy: tool.policy.into(),
+                description: tool.description,
+                parameters,
+                input_schema_json,
+                destructive: tool.destructive,
+                idempotent: tool.idempotent,
+                open_world: tool.open_world,
+            }
         })
         .collect();
 
@@ -1012,46 +1142,125 @@ fn team_layer_sets_tools(layers: &[patchbay_core::manifest::Layer], server_name:
         })
 }
 
-fn toggled_tools_spec(
-    mut spec: ToolsSpec,
+fn extract_tool_parameters(schema: &serde_json::Value) -> Vec<ToolParameterView> {
+    let required: BTreeSet<&str> = schema
+        .get("required")
+        .and_then(serde_json::Value::as_array)
+        .map(|items| items.iter().filter_map(serde_json::Value::as_str).collect())
+        .unwrap_or_default();
+    let Some(properties) = schema
+        .get("properties")
+        .and_then(serde_json::Value::as_object)
+    else {
+        return Vec::new();
+    };
+    let mut params: Vec<ToolParameterView> = properties
+        .iter()
+        .map(|(name, prop)| {
+            let type_label = match prop.get("type") {
+                Some(serde_json::Value::String(t)) => t.clone(),
+                Some(serde_json::Value::Array(arr)) => arr
+                    .iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(" | "),
+                _ => "any".into(),
+            };
+            let description = prop
+                .get("description")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_string);
+            ToolParameterView {
+                name: name.clone(),
+                type_label,
+                required: required.contains(name.as_str()),
+                description,
+            }
+        })
+        .collect();
+    params.sort_by(|a, b| {
+        b.required
+            .cmp(&a.required)
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    params
+}
+
+fn remove_matching_patterns(
+    patterns: &[String],
     tool_name: &str,
-    exposed: bool,
     known_tools: &[String],
-) -> ToolsSpec {
-    if exposed {
-        // Remove matching deny entries; expand wildcards if they matched `tool_name` so sibling matches stay denied.
-        let mut next_deny = Vec::new();
-        for pattern in &spec.deny {
-            let single = ToolFilter::new(&ToolsSpec {
-                allow: None,
-                deny: vec![pattern.clone()],
-            });
-            if !single.allows(tool_name) {
-                if pattern.contains('*') {
-                    for known in known_tools {
-                        if known != tool_name && !single.allows(known) && !next_deny.contains(known)
-                        {
-                            next_deny.push(known.clone());
-                        }
+) -> Vec<String> {
+    let mut next = Vec::new();
+    for pattern in patterns {
+        let single = ToolFilter::new(&ToolsSpec {
+            allow: None,
+            ask: Vec::new(),
+            deny: vec![pattern.clone()],
+        });
+        if !single.allows(tool_name) {
+            if pattern.contains('*') {
+                for known in known_tools {
+                    if known != tool_name && !single.allows(known) && !next.contains(known) {
+                        next.push(known.clone());
                     }
                 }
-            } else {
-                next_deny.push(pattern.clone());
+            }
+        } else {
+            next.push(pattern.clone());
+        }
+    }
+    next
+}
+
+fn updated_tools_spec(
+    mut spec: ToolsSpec,
+    tool_name: &str,
+    policy: ToolPolicy,
+    known_tools: &[String],
+) -> ToolsSpec {
+    match policy {
+        ToolPolicy::Allow => {
+            spec.deny = remove_matching_patterns(&spec.deny, tool_name, known_tools);
+            spec.ask = remove_matching_patterns(&spec.ask, tool_name, known_tools);
+            if let Some(allow) = &mut spec.allow {
+                let allow_filter = ToolFilter::new(&ToolsSpec {
+                    allow: Some(allow.clone()),
+                    ask: Vec::new(),
+                    deny: Vec::new(),
+                });
+                if !allow_filter.allows(tool_name) {
+                    allow.push(tool_name.to_string());
+                }
             }
         }
-        spec.deny = next_deny;
-
-        if let Some(allow) = &mut spec.allow {
-            let allow_filter = ToolFilter::new(&ToolsSpec {
-                allow: Some(allow.clone()),
+        ToolPolicy::Ask => {
+            spec.deny = remove_matching_patterns(&spec.deny, tool_name, known_tools);
+            if let Some(allow) = &mut spec.allow {
+                let allow_filter = ToolFilter::new(&ToolsSpec {
+                    allow: Some(allow.clone()),
+                    ask: Vec::new(),
+                    deny: Vec::new(),
+                });
+                if !allow_filter.allows(tool_name) {
+                    allow.push(tool_name.to_string());
+                }
+            }
+            let ask_filter = ToolFilter::new(&ToolsSpec {
+                allow: None,
+                ask: spec.ask.clone(),
                 deny: Vec::new(),
             });
-            if !allow_filter.allows(tool_name) {
-                allow.push(tool_name.to_string());
+            if ask_filter.policy(tool_name) != ToolPolicy::Ask {
+                spec.ask.push(tool_name.to_string());
             }
         }
-    } else if !spec.deny.iter().any(|d| d == tool_name) {
-        spec.deny.push(tool_name.to_string());
+        ToolPolicy::Deny => {
+            spec.ask = remove_matching_patterns(&spec.ask, tool_name, known_tools);
+            if !spec.deny.iter().any(|d| d == tool_name) {
+                spec.deny.push(tool_name.to_string());
+            }
+        }
     }
     spec
 }
@@ -1075,7 +1284,8 @@ fn write_server_tools_spec(
         .as_table_mut()
         .ok_or_else(|| FfiError::Other("`servers` isn't a table".into()))?;
 
-    let is_unrestricted = spec.is_none_or(|s| s.allow.is_none() && s.deny.is_empty());
+    let is_unrestricted =
+        spec.is_none_or(|s| s.allow.is_none() && s.ask.is_empty() && s.deny.is_empty());
 
     if is_unrestricted && !team_sets_tools {
         if let Some(server_table) = servers.get_mut(server_name).and_then(Item::as_table_mut) {
@@ -1101,6 +1311,13 @@ fn write_server_tools_spec(
                 arr.push(item.as_str());
             }
             inline.insert("allow", TomlValue::Array(arr));
+        }
+        if !spec.ask.is_empty() {
+            let mut arr = Array::new();
+            for item in &spec.ask {
+                arr.push(item.as_str());
+            }
+            inline.insert("ask", TomlValue::Array(arr));
         }
         if !spec.deny.is_empty() {
             let mut arr = Array::new();

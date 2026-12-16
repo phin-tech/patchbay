@@ -10,7 +10,7 @@ mod filter;
 mod layer;
 mod template;
 
-pub use filter::ToolFilter;
+pub use filter::{ToolFilter, ToolPolicy};
 pub use layer::{
     Auth, Launch, Layer, Problem, Resolved, Scope, Scoped, SecretPrompt, Server, enabled_beneath,
     resolve,
@@ -134,7 +134,10 @@ pub struct ToolsSpec {
     /// Only these, if given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allow: Option<Vec<String>>,
-    /// Never these, whatever `allow` says.
+    /// Exposed, but the gateway asks the person before running them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ask: Vec<String>,
+    /// Never these, whatever `allow` or `ask` says.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub deny: Vec<String>,
 }
