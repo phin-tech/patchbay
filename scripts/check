@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Checks Patchbay end-to-end: Rust FFI lints and unit tests, one app build, CLI verification on both the main binary
+# and embedded helper, and every slice's hidden drive (`scripts/drives/<name>.sh`) in light and dark.
+#
+#   scripts/check                    everything
+#   scripts/check light shell        one drive, light only, after lints, tests and build
+#   PATCHBAY_NO_BUILD=1 scripts/check  drives only, on the last build
+set -euo pipefail
+cd "$(dirname "$0")/.."
+w="$PWD"
+
+appearances=(light dark)
+if [[ "${1:-}" == light || "${1:-}" == dark ]]; then appearances=("$1"); shift; fi
+if (( $# )); then
+    names=("$@")
+else
+    names=()
+    for file in scripts/drives/*.sh; do names+=("$(basename "$file" .sh)"); done
+fi
+
+if [[ -z "${PATCHBAY_NO_BUILD:-}" ]]; then
+    cargo clippy -p patchbay-ffi --all-targets -q -- -D warnings
+    cargo test -p patchbay-ffi -q
+    binary="$(scripts/build)"
+else
+    binary="$PWD/build/Build/Products/Release/Patchbay.app/Contents/MacOS/Patchbay"
+fi
+export PATCHBAY_NO_BUILD=1
+
+helper="${binary%/MacOS/Patchbay}/Helpers/patchbay"
+"$binary" --version >/dev/null
+"$helper" --version >/dev/null
+
+mkdir -p build/drives build/shots
+failed=()
+for appearance in "${appearances[@]}"; do
+    for name in "${names[@]}"; do
+        log="build/drives/$name-$appearance.log"
+        steps="$(bash "scripts/drives/$name.sh" "$appearance" "$w")"
+        run=(scripts/drive)
+        [[ "$name" == *team* ]] && run=(env PATCHBAY_SHOT_TEAM=1 scripts/drive)
+        if "${run[@]}" "$appearance" "$steps" >"$log" 2>&1; then
+            echo "ok      $name $appearance"
+        else
+            echo "FAILED  $name $appearance: $(grep -m1 FAILED "$log" || tail -1 "$log")"
+            failed+=("$name-$appearance")
+        fi
+    done
+done
+
+if (( ${#failed[@]} )); then
+    echo "Failed: ${failed[*]} (build/drives/<name>-<appearance>.log)" >&2
+    exit 1
+fi

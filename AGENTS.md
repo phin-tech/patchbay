@@ -1,45 +1,38 @@
 # Patchbay
 
-Patchbay is a macOS app in Rust. `crates/core` (`patchbay-core`) holds everything that isn't UI and is tested
-headless; `crates/app` is the GPUI front end. Read `CONTEXT.md` before naming anything.
+Patchbay is a native macOS app with a Swift 6 + SwiftUI/AppKit front end (`Sources/App/`) over a Rust core
+(`crates/core`, `crates/gateway`, `crates/cli`) bridged via UniFFI (`crates/ffi` -> `Generated/`). Read `CONTEXT.md`
+before naming anything, and `docs/visual-design.md` before changing UI.
 
 ## Where things are
 
-- `crates/app/src/commands.rs`: every Command, in `COMMANDS`, and the ones any window runs. `view.rs` runs the main
-  view's own and hands it the rest. `shortcuts.rs`: keys. `menus.rs`: the menu bar, which the command palette
-  (`palette.rs`, ⌘K, Typecase's, shown over the main view) lists too. Tests hold every menu item and key to `COMMANDS`, and every Command to having a case in
-  a `run` and a place in a menu or a key.
-- `settings.rs`: the Settings window (⌘,), Typecase's frame with a section for each part, over
-  `patchbay_core::Settings`, `~/.config/patchbay/config.toml`, beside the servers' `patchbay.toml`.
-  `restore.rs` puts the main window back where it was (`state.toml`, in Application Support).
-- `language.rs` and `locales/app.toml`: the language, and translations keyed by the English text.
-- `crates/core/src/database.rs`: SQLite, with migrations; `crates/app/src/database.rs` opens it.
-- `crates/core/src/skills/`: skills, installed into the store and lock the `skills` CLI (skills.sh) uses, so both
-  manage the same ones; `docs/design.md` says how. `view/skills.rs` is the Skills place, `crates/cli/src/skills.rs`
-  `patchbay skills`. Tests give it a stand-in home (`Folders::new`), never the real `~/.agents`.
+- `Sources/App/Commands/` (`CommandList.swift`, `CommandViews.swift`, `CommandKey.swift`, `Palette.swift`): every
+  Command, in `AppCommands.all`, driving the menu bar, row context menus, toolbar buttons, Command Palette (⌘K),
+  and Keys sheet (⌘/). `Driver` (`commands; shortcuts`) enforces 1:1 parity between `AppCommands.all` and the menu bar.
+- `Sources/App/SettingsWindowView.swift` and `crates/ffi/src/settings_ffi.rs`: native fixed-toolbar Settings (⌘,)
+  over `patchbay_core::Settings` (`~/.config/patchbay/config.toml`), beside `patchbay.toml`.
+- `Sources/App/Localizable.xcstrings`: localized strings.
+- `crates/core/src/database.rs`: SQLite, with migrations.
+- `crates/core/src/skills/`: skills, installed into the store and lock the `skills` CLI (skills.sh) uses;
+  `crates/ffi/src/library.rs` & `Sources/App/LibraryViews.swift` render `Skills`, `Agents`, and `Instructions` with
+  line-grouped audit **Findings**. Tests give it a stand-in home (`Folders::new`), never the real `~/.agents`.
 - `crates/core/src/subscription.rs`: teams kept from a git repository, `patchbay.lock`, checking and accepting;
-  `view/teams.rs` subscribes and reviews, `crates/cli/src/teams.rs` is `patchbay teams`. A fetched manifest is never
-  written under `teams/` until it's accepted, since the gateway runs whatever is there.
-- `login_item.rs`: Open at login, in Settings.
-- `menu_bar.rs`: the menu bar extra and its shortcut (`hotkey` in the settings file), which Settings changes while
-  the app runs.
-- `welcome.rs`: Welcome, on Typecase's frame, once at a first launch and from Help. `guides.rs`: the tour's steps,
-  which `view/tour.rs` runs over the main window; `view::run_in_front` runs a main window's Command from another.
-- `about.rs`: About, and what Keys (⌘/), Typecase's sheet over the main view, lists: every key by its menu. `logging.rs`: `tracing`, to stderr and
-  `~/Library/Logs/tech.phin.patchbay/`; `crash.rs` writes a report there on a panic and says so at the next launch.
-- `opened.rs`: `patchbay:` links. Each target is something a web page may ask for, since one can.
-  `theme.rs`: the look, Typecase's themes, which follow the appearance, theme and text size set there.
-- `update.rs`: Sparkle, which only the released app carries; Check for Updates… and Settings ask it.
-- `crates/cli`: the command line, which the app's own binary answers before any window opens.
+  `crates/ffi/src/teams.rs` & `Sources/App/ServersViews.swift` (`PendingTeamDiffView`) review diffs before accepting.
+- `Sources/App/MenuBarView.swift` & `Sources/App/Around.swift`: `MenuBarExtra` and global Carbon shortcut (`hotkey`).
+- `Sources/App/WelcomeView.swift` & `Sources/App/TourOverlay.swift`: Welcome window and interactive non-destructive tour.
+- `crates/ffi/src/logs.rs`: logging to stderr and `~/Library/Logs/tech.phin.patchbay/`, plus panic crash reports.
+- `crates/ffi/src/links.rs` & `Sources/App/Around.swift`: `patchbay:` links.
+- `Sources/App/UpdateChecker.swift`: Sparkle 2.10.0.
+- `crates/cli` & `crates/ffi/src/bin/patchbay.rs`: the command line (`Contents/MacOS/Patchbay` and `Contents/Helpers/patchbay`).
 - `DEVELOPMENT.md`: building, checking, CI, releasing.
 
 ## Done
 
 The change is done when these pass, and your report names any you did not run:
 
-- `just check`, always: formatting, clippy and every test.
+- `just check` (or `cargo test --workspace` + `scripts/check`): formatting, clippy, workspace tests, XcodeGen/Swift 6 build, and every light/dark drive.
 - `just lint` for a new dependency: its licence has to be in `deny.toml`.
-- `just shot`, looked at in light and dark, for anything visible.
+- Inspect `build/shots/*.png` in light and dark at real window size for anything visible.
 - `just release-check` for changes to `release.toml` or `scripts/release`.
 
 Write test names as sentences saying what the app does. Comments say why, in plain sentences.
@@ -49,15 +42,10 @@ Write test names as sentences saying what the app does. Comments say why, in pla
 The maintainer works alongside you, so GUI runs stay hidden and leave focus alone. Ask before any run that needs the
 foreground.
 
-- `just shot <name> <appearance>` saves a frame to `target/shots/<name>.png`. `PATCHBAY_KEYS` drives it first:
-  keys, `click:X,Y` (or `cmd-click:X,Y`) and `wait`, separated by spaces. The frame is the newest window, so
-  `PATCHBAY_KEYS="cmd-, wait"` shows Settings and `cmd-k` the palette. Keys and clicks reach only the main window,
-  so `PATCHBAY_SETTINGS_SECTION=Skills` opens Settings on a section by its name.
-- The frame is at 2x: divide its pixel coordinates by two for `click:`.
-- `PATCHBAY_SHOT_TEAM=1` subscribes the shot to a team in a repository beside it, then changes the team, so its
-  changes wait above the servers.
-- Shots read and write no settings, so yours are safe. `PATCHBAY_SETTINGS=<file>` gives them some, and
-  `PATCHBAY_WIDTH` sets the main window's width.
+- `scripts/drive <light|dark> "<steps>"` runs Patchbay off-screen in `.accessory` mode using isolated temp
+  `PATCHBAY_HOME` and `Core::open_driven`, saving frames to `build/shots/*.png`.
+- `PATCHBAY_SHOT_TEAM=1` subscribes the drive to a team in a local repository beside it, then commits a change.
+- Drives use `Core::in_memory()` / temp folders and never touch real configs or Keychain.
 - Hidden frames don't show a selection highlight.
 - Check layout at the window's real size. A larger frame hides clipping.
 

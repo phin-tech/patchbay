@@ -1,0 +1,37 @@
+[package]
+name = "patchbay-ffi"
+description = "What the native macOS SwiftUI shell asks of Patchbay's core and gateway, over UniFFI."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["lib", "staticlib"]
+
+[[bin]]
+name = "patchbay-bindgen"
+path = "src/bin/bindgen.rs"
+
+[[bin]]
+name = "patchbay"
+path = "src/bin/patchbay.rs"
+
+[dependencies]
+patchbay-core.workspace = true
+patchbay-gateway.workspace = true
+patchbay-cli.workspace = true
+typecase-keychain.workspace = true
+anyhow.workspace = true
+jiff.workspace = true
+serde.workspace = true
+serde_json = "1"
+thiserror.workspace = true
+tokio = { version = "1", features = ["full"] }
+toml.workspace = true
+toml_edit = "0.25"
+tracing.workspace = true
+uniffi = { version = "0.33", features = ["cli"] }

@@ -63,7 +63,7 @@ impl Fetched {
 pub fn remote_head(url: &str, reference: Option<&str>) -> Result<String, SkillsError> {
     let wanted = reference.unwrap_or("HEAD");
     let said = output(
-        git(Path::new(".")).args(["ls-remote", "--", url, wanted]),
+        git(&std::env::temp_dir()).args(["ls-remote", "--", url, wanted]),
         url,
     )?;
     // A tag peeled to its commit (`refs/tags/v1^{}`) is the one to compare, so it wins over the tag itself.
@@ -139,7 +139,7 @@ pub fn fetch(source: &Source) -> Result<Fetched, SkillsError> {
             &source.url,
         )?;
     } else {
-        let mut clone = git(Path::new("."));
+        let mut clone = git(&std::env::temp_dir());
         clone.args(["clone", "-q", "--depth", "1"]);
         if let Some(reference) = &source.reference {
             clone.args(["--branch", reference]);

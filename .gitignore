@@ -2,3 +2,7 @@ target/
 .DS_Store
 build/
 .cloudflare/
+.data/
+Generated/
+*.xcodeproj/
+Signing.local.xcconfig

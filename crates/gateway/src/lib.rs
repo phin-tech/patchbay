@@ -103,6 +103,7 @@ struct Inner {
     secrets: Arc<dyn Secrets>,
     resolved: RwLock<Resolved>,
     slots: RwLock<BTreeMap<String, Arc<Slot>>>,
+    stand_in_tools: RwLock<BTreeMap<String, Vec<Tool>>>,
     problems: RwLock<Vec<String>>,
     changed: watch::Sender<u64>,
 }
@@ -130,6 +131,7 @@ impl Gateway {
             secrets,
             resolved: RwLock::default(),
             slots: RwLock::default(),
+            stand_in_tools: RwLock::default(),
             problems: RwLock::default(),
             changed,
         }))
@@ -297,6 +299,24 @@ impl Gateway {
         }
     }
 
+    /// Populates stand-in tools for `name` in offline tests and UI drives so `start` transitions it to `Running`
+    /// once its secrets or OAuth sign-in are present, without spawning subprocesses or reaching the network.
+    pub fn seed_stand_in_tools(&self, name: &str, specs: &[(&str, &str, bool)]) {
+        let tools: Vec<Tool> = specs
+            .iter()
+            .filter_map(|(tool_name, desc, read_only)| {
+                serde_json::from_value(serde_json::json!({
+                    "name": tool_name,
+                    "description": desc,
+                    "inputSchema": { "type": "object" },
+                    "annotations": { "readOnlyHint": read_only }
+                }))
+                .ok()
+            })
+            .collect();
+        write(&self.0.stand_in_tools).insert(name.to_string(), tools);
+    }
+
     /// Starts `name` if it isn't running, and says where it ended up.
     pub async fn start(&self, name: &str) -> Option<Status> {
         let slot = self.slot(name)?;
@@ -317,6 +337,24 @@ impl Gateway {
             slot.set_status(status.clone());
             self.changed();
             return Some(status);
+        }
+        if matches!(
+            &slot.server.launch,
+            Launch::Http {
+                auth: Auth::OAuth { .. },
+                ..
+            }
+        ) && self.0.secrets.get(&slot.server.oauth_account()).is_none()
+        {
+            slot.set_status(Status::NeedsSignIn);
+            self.changed();
+            return Some(Status::NeedsSignIn);
+        }
+        if let Some(tools) = read(&self.0.stand_in_tools).get(name).cloned() {
+            *write(&slot.tools) = tools;
+            slot.set_status(Status::Running);
+            self.changed();
+            return Some(Status::Running);
         }
         slot.set_status(Status::Starting);
         self.changed();

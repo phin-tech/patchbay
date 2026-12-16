@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Builds the Rust UniFFI library, generates its Swift bindings, builds the embedded CLI helper, and builds Patchbay.app.
+# Prints the app executable on its last line only when the build succeeded.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+configuration="${CONFIGURATION:-Release}"
+app="$PWD/build/Build/Products/$configuration/Patchbay.app"
+log="$PWD/build/xcodebuild.log"
+mkdir -p build Generated
+rm -rf "$app"
+
+(
+    export MACOSX_DEPLOYMENT_TARGET=15.0
+    cargo build --release --quiet -p patchbay-ffi --lib --bins
+    cargo run --release --quiet -p patchbay-ffi --bin patchbay-bindgen -- generate \
+        --library target/release/libpatchbay_ffi.a --language swift --out-dir Generated
+) >&2
+xcodegen generate --quiet >&2
+pkg_flags=()
+[[ -d build/SourcePackages ]] && pkg_flags=(-disableAutomaticPackageResolution)
+if ! xcodebuild -project Patchbay.xcodeproj -scheme Patchbay -configuration "$configuration" \
+    -derivedDataPath build "${pkg_flags[@]}" ENABLE_HARDENED_RUNTIME=NO -quiet build >"$log" 2>&1; then
+    grep -E '^/.*: error:' "$log" | sort -u >&2 || tail -30 "$log" >&2
+    echo "The build failed; full log in $log." >&2
+    exit 1
+fi
+echo "$app/Contents/MacOS/Patchbay"

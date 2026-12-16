@@ -83,9 +83,8 @@ impl Default for Settings {
     }
 }
 
-/// The text size a new install starts at, and Actual Size goes back to: a step above the theme's own, which reads
-/// small at a desk.
-pub const DEFAULT_TEXT_SCALE: f32 = 1.15;
+/// The text size a new install starts at, and Actual Size goes back to.
+pub const DEFAULT_TEXT_SCALE: f32 = 1.0;
 
 /// The text sizes on offer, as multiples of the theme's own.
 pub const TEXT_SCALES: [f32; 7] = [0.85, 1.0, 1.15, 1.3, 1.5, 1.75, 2.0];
